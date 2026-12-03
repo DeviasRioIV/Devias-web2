@@ -8,11 +8,39 @@
   --font-roboto-mono: var(--roboto-mono);
 }
 
-/* Devias brand on top of Basecoat's tokens. */
+/* Devias brand on top of Basecoat's tokens. Light: navy as the primary color. */
 :root {
   --primary: #00006c;
   --primary-foreground: #ffffff;
   --ring: #00006c;
+}
+
+/* Dark: navy-tinted surfaces, and the brand green takes over as the accent
+   (navy on a dark background would be unreadable). Basecoat toggles the `.dark`
+   class on <html>. */
+.dark {
+  --background: #080818;
+  --foreground: #f1f1f8;
+  --card: #0f0f26;
+  --card-foreground: #f1f1f8;
+  --popover: #0f0f26;
+  --popover-foreground: #f1f1f8;
+  --primary: #00c800;
+  --primary-foreground: #031003;
+  --secondary: #1a1a3a;
+  --secondary-foreground: #f1f1f8;
+  --muted: #16162f;
+  --muted-foreground: #a0a0be;
+  --accent: #24244a;
+  --accent-foreground: #f1f1f8;
+  --ring: #00c800;
+  --sidebar: #0b0b22;
+  --sidebar-foreground: #f1f1f8;
+  --sidebar-accent: #1a1a3a;
+  --sidebar-accent-foreground: #f1f1f8;
+  --sidebar-primary: #00c800;
+  --sidebar-primary-foreground: #031003;
+  color-scheme: dark;
 }
 
 html {

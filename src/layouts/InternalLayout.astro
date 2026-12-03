@@ -1,6 +1,7 @@
 ---
 // Admin shell: sidebar on the left, content on the right.
 import { LayoutDashboard, LogOut, Menu, Users } from "@lucide/astro";
+import ThemeToggle from "../components/Internal/ThemeToggle.astro";
 import InternalBase from "./InternalBase.astro";
 
 const { title = "Panel interno" } = Astro.props;
@@ -24,10 +25,10 @@ const roleLabel = profile?.role === "super_admin" ? "Super admin" : "Admin";
 <InternalBase title={title}>
   <aside id="sidebar" class="sidebar" data-side="left">
     <nav aria-label="Navegación del panel">
-      <header class="px-2 py-1">
-        <a href="/internal" class="flex items-center gap-2 font-semibold text-primary">
-          <img src="/logos/logo-devias.svg" alt="Devias" class="h-6 w-auto" />
-          <span class="text-sm text-muted-foreground font-normal">Panel interno</span>
+      <header class="px-2 pt-2 pb-1 bg-red">
+        <a href="/internal" class="flex items-center justify-center gap-2 font-semibold text-primary">
+          <img src="/logos/logo-devias.svg" alt="Devias" class="h-8 w-auto dark:hidden" />
+          <img src="/logos/logo-devias-dark.svg" alt="Devias" class="hidden h-6 w-auto dark:block" />
         </a>
       </header>
 
@@ -58,16 +59,19 @@ const roleLabel = profile?.role === "super_admin" ? "Super admin" : "Admin";
             <p class="text-muted-foreground text-xs">{roleLabel}</p>
           </div>
         </div>
-        <form method="post" action="/internal/auth/logout">
-          <button type="submit" class="btn w-full" data-variant="outline" data-size="sm">
-            <LogOut /> Cerrar sesión
-          </button>
-        </form>
+        <div class="flex items-center gap-2">
+          <form method="post" action="/internal/auth/logout" class="grow">
+            <button type="submit" class="btn w-full" data-variant="outline">
+              <LogOut /> Cerrar sesión
+            </button>
+          </form>
+          <ThemeToggle />
+        </div>
       </footer>
     </nav>
   </aside>
 
-  <main class="min-h-screen">
+  <main class="min-h-screen bg-muted/40">
     <div class="flex items-center gap-2 border-b px-4 py-3 md:hidden">
       <button
         type="button"

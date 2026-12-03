@@ -17,6 +17,18 @@ const { title = "Panel interno" } = Astro.props;
     <Font cssVariable="--roboto" preload />
     <Font cssVariable="--roboto-mono" />
     <title>{title} · Devias</title>
+    <script is:inline>
+      // Apply the saved theme (or the OS preference) before first paint.
+      // Same "themeMode" key Basecoat's theme API uses.
+      (() => {
+        let dark = matchMedia("(prefers-color-scheme: dark)").matches;
+        try {
+          const stored = localStorage.getItem("themeMode");
+          if (stored) dark = stored === "dark";
+        } catch (_) {}
+        document.documentElement.classList.toggle("dark", dark);
+      })();
+    </script>
   </head>
   <body>
     <slot />

@@ -1,0 +1,21 @@
+---
+// Light/dark switch. Basecoat's runtime exposes window.basecoat.theme and keeps
+// the choice in localStorage ("themeMode"); the inline script in InternalBase
+// applies it before first paint so there's no flash.
+import { Moon, Sun } from "@lucide/astro";
+
+const { class: className = "" } = Astro.props;
+---
+
+<button
+  type="button"
+  class:list={["btn", className]}
+  data-variant="outline"
+  data-size="icon"
+  aria-label="Cambiar entre modo claro y oscuro"
+  title="Cambiar tema"
+  onclick="window.basecoat?.theme.toggle()"
+>
+  <Moon class="dark:hidden" />
+  <Sun class="hidden dark:block" />
+</button>

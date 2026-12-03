@@ -1,5 +1,6 @@
 ---
 import { TriangleAlert } from "@lucide/astro";
+import ThemeToggle from "../../../components/Internal/ThemeToggle.astro";
 import InternalBase from "../../../layouts/InternalBase.astro";
 
 export const prerender = false;
@@ -18,10 +19,12 @@ const error = messages[Astro.url.searchParams.get("error") ?? ""];
 ---
 
 <InternalBase title="Ingresar">
-  <main class="grid min-h-screen place-items-center p-4">
+  <main class="relative grid min-h-screen place-items-center bg-muted/40 p-4">
+    <ThemeToggle class="absolute end-4 top-4" />
     <div class="card w-full max-w-sm">
       <header class="items-center text-center">
-        <img src="/logos/logo-devias.svg" alt="Devias" class="mx-auto mb-2 h-8 w-auto" />
+        <img src="/logos/logo-devias.svg" alt="Devias" class="mx-auto mb-2 h-8 w-auto dark:hidden" />
+        <img src="/logos/logo-devias-dark.svg" alt="Devias" class="mx-auto mb-2 hidden h-8 w-auto dark:block" />
         <h1>Panel interno</h1>
         <p>Acceso solo para miembros invitados.</p>
       </header>
