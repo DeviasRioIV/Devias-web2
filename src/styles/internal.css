@@ -1,0 +1,20 @@
+/* Styles for the internal panel only. Kept apart from global.css so Basecoat's
+   base styles never leak into the public landing. */
+@import "tailwindcss";
+@import "basecoat-css";
+
+@theme {
+  --font-roboto: var(--roboto);
+  --font-roboto-mono: var(--roboto-mono);
+}
+
+/* Devias brand on top of Basecoat's tokens. */
+:root {
+  --primary: #00006c;
+  --primary-foreground: #ffffff;
+  --ring: #00006c;
+}
+
+html {
+  font-family: var(--roboto), system-ui, sans-serif;
+}

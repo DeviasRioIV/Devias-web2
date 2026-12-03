@@ -1,0 +1,28 @@
+---
+// HTML shell for the internal panel. Never indexed, and does not load the
+// landing's global styles (Basecoat has its own base styles).
+import { Font } from "astro:assets";
+import "../styles/internal.css";
+
+const { title = "Panel interno" } = Astro.props;
+---
+
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width" />
+    <meta name="robots" content="noindex, nofollow" />
+    <link rel="icon" href="/favicon.ico" />
+    <Font cssVariable="--roboto" preload />
+    <Font cssVariable="--roboto-mono" />
+    <title>{title} · Devias</title>
+  </head>
+  <body>
+    <slot />
+    <script>
+      // Interactive Basecoat pieces (sidebar toggle on mobile, etc.).
+      import "basecoat-css/all";
+    </script>
+  </body>
+</html>

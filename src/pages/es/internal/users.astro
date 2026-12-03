@@ -1,0 +1,305 @@
+---
+// Member management, super_admin only (the middleware already enforces it; the
+// check below is a second lock because this page uses the secret key).
+//
+// Plain HTML forms posting back to this page (POST → redirect → GET), so it
+// needs no client-side framework. Astro rejects cross-site form posts
+// (security.checkOrigin), which is the CSRF protection here.
+import { TriangleAlert, Trash2, Send } from "@lucide/astro";
+import { z } from "zod";
+import InternalLayout from "../../../layouts/InternalLayout.astro";
+import { sendInvitationEmail } from "../../../lib/internal/invitationEmail";
+import { createAdminClient, type Role } from "../../../lib/internal/supabase";
+
+export const prerender = false;
+
+const me = Astro.locals.profile!;
+if (me.role !== "super_admin") return Astro.redirect("/internal?error=forbidden");
+
+const admin = createAdminClient();
+const INVITE_DAYS = 7;
+
+const roleSchema = z.enum(["admin", "super_admin"]);
+const idSchema = z.string().uuid();
+const inviteSchema = z.object({
+  email: z.string().trim().toLowerCase().email().max(254),
+  role: roleSchema,
+});
+
+const back = (key: "ok" | "error", code: string) => Astro.redirect(`/internal/users?${key}=${code}`);
+
+if (Astro.request.method === "POST") {
+  const form = await Astro.request.formData();
+  const intent = String(form.get("intent") ?? "");
+
+  if (intent === "invite") {
+    const parsed = inviteSchema.safeParse({ email: form.get("email"), role: form.get("role") });
+    if (!parsed.success) return back("error", "invalid_email");
+    const { email, role } = parsed.data;
+
+    const { data: existing } = await admin.from("profiles").select("id").eq("email", email).maybeSingle();
+    if (existing) return back("error", "already_member");
+
+    // Re-inviting an email resets its pending invitation (new role / new expiry).
+    const expiresAt = new Date(Date.now() + INVITE_DAYS * 24 * 60 * 60 * 1000);
+    const { error } = await admin.from("invitations").upsert(
+      {
+        email,
+        role,
+        invited_by: me.id,
+        created_at: new Date().toISOString(),
+        expires_at: expiresAt.toISOString(),
+        accepted_at: null,
+      },
+      { onConflict: "email" },
+    );
+    if (error) {
+      console.error("[internal/users] invite failed:", error);
+      return back("error", "server");
+    }
+
+    const sent = await sendInvitationEmail({
+      to: email,
+      role,
+      invitedBy: me.full_name || me.email,
+      loginUrl: `${Astro.url.origin}/internal/login`,
+      expiresAt,
+    });
+    return sent ? back("ok", "invited") : back("error", "email_failed");
+  }
+
+  if (intent === "change_role") {
+    const id = idSchema.safeParse(form.get("id"));
+    const role = roleSchema.safeParse(form.get("role"));
+    if (!id.success || !role.success) return back("error", "invalid");
+    // Nobody edits their own role: keeps at least one super_admin standing.
+    if (id.data === me.id) return back("error", "self");
+
+    const { error } = await admin.from("profiles").update({ role: role.data }).eq("id", id.data);
+    if (error) {
+      console.error("[internal/users] change_role failed:", error);
+      return back("error", "server");
+    }
+    return back("ok", "role_changed");
+  }
+
+  if (intent === "remove") {
+    const id = idSchema.safeParse(form.get("id"));
+    if (!id.success) return back("error", "invalid");
+    if (id.data === me.id) return back("error", "self");
+
+    // Deleting the auth user cascades to `profiles`. The middleware reads the
+    // profile on every request, so the session stops working right away.
+    const { error } = await admin.auth.admin.deleteUser(id.data);
+    if (error) {
+      console.error("[internal/users] remove failed:", error);
+      return back("error", "server");
+    }
+    return back("ok", "removed");
+  }
+
+  if (intent === "revoke_invitation") {
+    const id = idSchema.safeParse(form.get("id"));
+    if (!id.success) return back("error", "invalid");
+    const { error } = await admin.from("invitations").delete().eq("id", id.data).is("accepted_at", null);
+    if (error) {
+      console.error("[internal/users] revoke failed:", error);
+      return back("error", "server");
+    }
+    return back("ok", "revoked");
+  }
+
+  return back("error", "invalid");
+}
+
+const [{ data: members }, { data: invitations }] = await Promise.all([
+  admin.from("profiles").select("id, email, full_name, role, created_at").order("created_at"),
+  admin
+    .from("invitations")
+    .select("id, email, role, expires_at")
+    .is("accepted_at", null)
+    .order("created_at", { ascending: false }),
+]);
+
+const okMessages: Record<string, string> = {
+  invited: "Invitación enviada.",
+  role_changed: "Rol actualizado.",
+  removed: "Acceso removido.",
+  revoked: "Invitación cancelada.",
+};
+const errorMessages: Record<string, string> = {
+  invalid_email: "Ingresá un email válido.",
+  invalid: "La solicitud no es válida.",
+  already_member: "Ese email ya es miembro del panel.",
+  self: "No podés modificar ni quitar tu propio acceso.",
+  email_failed:
+    "La invitación quedó creada pero no pudimos enviar el email. Volvé a invitar al mismo email para reintentar.",
+  server: "Ocurrió un error. Intentá de nuevo.",
+};
+const ok = okMessages[Astro.url.searchParams.get("ok") ?? ""];
+const error = errorMessages[Astro.url.searchParams.get("error") ?? ""];
+
+const roles: { value: Role; label: string }[] = [
+  { value: "admin", label: "Admin" },
+  { value: "super_admin", label: "Super admin" },
+];
+const fmt = (iso: string) => new Date(iso).toLocaleDateString("es-AR", { day: "numeric", month: "short", year: "numeric" });
+---
+
+<InternalLayout title="Usuarios">
+  <div class="flex flex-col gap-6">
+    <div>
+      <h1 class="text-2xl font-semibold">Usuarios</h1>
+      <p class="text-muted-foreground">Quién puede entrar al panel y con qué rol.</p>
+    </div>
+
+    {ok && (
+      <div class="alert"><section>{ok}</section></div>
+    )}
+    {error && (
+      <div class="alert" data-variant="destructive">
+        <TriangleAlert />
+        <section>{error}</section>
+      </div>
+    )}
+
+    <div class="card">
+      <header>
+        <h2>Invitar a alguien</h2>
+        <p>Le llega un email y entra con la cuenta de Google de ese mismo email. La invitación vence en {INVITE_DAYS} días.</p>
+      </header>
+      <section>
+        <form method="post" class="flex flex-col gap-3 sm:flex-row sm:items-end">
+          <input type="hidden" name="intent" value="invite" />
+          <div class="field grow">
+            <label for="invite-email">Email</label>
+            <input id="invite-email" class="input" type="email" name="email" required maxlength="254" autocomplete="off" placeholder="persona@empresa.com" />
+          </div>
+          <div class="field">
+            <label for="invite-role">Rol</label>
+            <select id="invite-role" class="select" name="role">
+              {roles.map((r) => <option value={r.value}>{r.label}</option>)}
+            </select>
+          </div>
+          <button type="submit" class="btn"><Send /> Invitar</button>
+        </form>
+      </section>
+    </div>
+
+    <div class="card">
+      <header>
+        <h2>Miembros</h2>
+      </header>
+      <section>
+        <div class="table-container">
+          <table class="table">
+            <thead>
+              <tr>
+                <th>Usuario</th>
+                <th>Rol</th>
+                <th>Desde</th>
+                <th><span class="sr-only">Acciones</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              {(members ?? []).map((m) => (
+                <tr>
+                  <td>
+                    <div class="font-medium">{m.full_name ?? m.email}</div>
+                    {m.full_name && <div class="text-muted-foreground text-xs">{m.email}</div>}
+                  </td>
+                  <td>
+                    {m.id === me.id ? (
+                      <span class="badge">{m.role} · vos</span>
+                    ) : (
+                      <form method="post" class="flex items-center gap-2">
+                        <input type="hidden" name="intent" value="change_role" />
+                        <input type="hidden" name="id" value={m.id} />
+                        <select class="select" name="role" aria-label={`Rol de ${m.email}`}>
+                          {roles.map((r) => (
+                            <option value={r.value} selected={r.value === m.role}>{r.label}</option>
+                          ))}
+                        </select>
+                        <button type="submit" class="btn" data-variant="outline" data-size="sm">Guardar</button>
+                      </form>
+                    )}
+                  </td>
+                  <td>{fmt(m.created_at)}</td>
+                  <td class="text-right">
+                    {m.id !== me.id && (
+                      <form
+                        method="post"
+                        data-confirm={`¿Quitar el acceso a ${m.email}? Va a perder la sesión de inmediato.`}
+                      >
+                        <input type="hidden" name="intent" value="remove" />
+                        <input type="hidden" name="id" value={m.id} />
+                        <button type="submit" class="btn" data-variant="destructive" data-size="sm">
+                          <Trash2 /> Quitar acceso
+                        </button>
+                      </form>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+
+    <div class="card">
+      <header>
+        <h2>Invitaciones pendientes</h2>
+      </header>
+      <section>
+        {(invitations ?? []).length === 0 ? (
+          <p class="text-muted-foreground text-sm">No hay invitaciones pendientes.</p>
+        ) : (
+          <div class="table-container">
+            <table class="table">
+              <thead>
+                <tr>
+                  <th>Email</th>
+                  <th>Rol</th>
+                  <th>Vence</th>
+                  <th><span class="sr-only">Acciones</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                {(invitations ?? []).map((i) => {
+                  const expired = new Date(i.expires_at) < new Date();
+                  return (
+                    <tr>
+                      <td>{i.email}</td>
+                      <td><span class="badge" data-variant="secondary">{i.role}</span></td>
+                      <td>
+                        {fmt(i.expires_at)}
+                        {expired && <span class="badge ms-2" data-variant="destructive">vencida</span>}
+                      </td>
+                      <td class="text-right">
+                        <form method="post" data-confirm={`¿Cancelar la invitación a ${i.email}?`}>
+                          <input type="hidden" name="intent" value="revoke_invitation" />
+                          <input type="hidden" name="id" value={i.id} />
+                          <button type="submit" class="btn" data-variant="outline" data-size="sm">Cancelar</button>
+                        </form>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+    </div>
+  </div>
+
+  <script>
+    // Ask before destructive actions.
+    document.querySelectorAll<HTMLFormElement>("form[data-confirm]").forEach((form) => {
+      form.addEventListener("submit", (event) => {
+        if (!confirm(form.dataset.confirm ?? "¿Seguro?")) event.preventDefault();
+      });
+    });
+  </script>
+</InternalLayout>

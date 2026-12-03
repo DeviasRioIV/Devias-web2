@@ -1,0 +1,88 @@
+---
+// Admin shell: sidebar on the left, content on the right.
+import { LayoutDashboard, LogOut, Menu, Users } from "@lucide/astro";
+import InternalBase from "./InternalBase.astro";
+
+const { title = "Panel interno" } = Astro.props;
+const profile = Astro.locals.profile;
+// Pages are physically under /es (see src/middleware.ts); compare public paths.
+const pathname = Astro.url.pathname.replace(/^\/es(?=\/internal)/, "");
+
+const nav = [
+  { href: "/internal", label: "Inicio", icon: LayoutDashboard, superAdminOnly: false },
+  { href: "/internal/users", label: "Usuarios", icon: Users, superAdminOnly: true },
+].filter((item) => !item.superAdminOnly || profile?.role === "super_admin");
+
+const isActive = (href: string) =>
+  href === "/internal" ? pathname === "/internal" || pathname === "/internal/" : pathname.startsWith(href);
+
+const displayName = profile?.full_name || profile?.email || "";
+const initials = displayName.slice(0, 2).toUpperCase();
+const roleLabel = profile?.role === "super_admin" ? "Super admin" : "Admin";
+---
+
+<InternalBase title={title}>
+  <aside id="sidebar" class="sidebar" data-side="left">
+    <nav aria-label="Navegación del panel">
+      <header class="px-2 py-1">
+        <a href="/internal" class="flex items-center gap-2 font-semibold text-primary">
+          <img src="/logos/logo-devias.svg" alt="Devias" class="h-6 w-auto" />
+          <span class="text-sm text-muted-foreground font-normal">Panel interno</span>
+        </a>
+      </header>
+
+      <section class="scrollbar scrollbar-thin">
+        <div role="group" aria-labelledby="nav-main-label">
+          <h3 id="nav-main-label">Menú</h3>
+          <ul>
+            {nav.map((item) => (
+              <li>
+                <a href={item.href} aria-current={isActive(item.href) ? "page" : undefined}>
+                  <item.icon />
+                  <span>{item.label}</span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </section>
+
+      <footer class="flex flex-col gap-2">
+        <div class="flex items-center gap-2 px-2">
+          <span class="avatar">
+            {profile?.avatar_url && <img src={profile.avatar_url} alt="" referrerpolicy="no-referrer" />}
+            <span>{initials}</span>
+          </span>
+          <div class="min-w-0 text-sm leading-tight">
+            <p class="truncate font-medium">{displayName}</p>
+            <p class="text-muted-foreground text-xs">{roleLabel}</p>
+          </div>
+        </div>
+        <form method="post" action="/internal/auth/logout">
+          <button type="submit" class="btn w-full" data-variant="outline" data-size="sm">
+            <LogOut /> Cerrar sesión
+          </button>
+        </form>
+      </footer>
+    </nav>
+  </aside>
+
+  <main class="min-h-screen">
+    <div class="flex items-center gap-2 border-b px-4 py-3 md:hidden">
+      <button
+        type="button"
+        class="btn"
+        data-variant="outline"
+        data-size="icon"
+        aria-label="Abrir menú"
+        onclick="document.getElementById('sidebar')?.toggle()"
+      >
+        <Menu />
+      </button>
+      <span class="font-medium">{title}</span>
+    </div>
+    <div class="mx-auto w-full max-w-5xl p-4 md:p-8">
+      <slot />
+    </div>
+  </main>
+</InternalBase>

@@ -1,0 +1,44 @@
+---
+import { TriangleAlert } from "@lucide/astro";
+import InternalBase from "../../../layouts/InternalBase.astro";
+
+export const prerender = false;
+
+// If there's already a valid session, skip the login screen.
+const { data } = await Astro.locals.supabase.auth.getClaims();
+if (data?.claims?.sub) return Astro.redirect("/internal");
+
+const messages: Record<string, string> = {
+  no_access:
+    "Tu cuenta de Google no tiene acceso a este panel. El acceso es solo por invitación o pudo haber sido revocado.",
+  denied:
+    "No pudimos iniciar sesión. Verificá que uses el email al que llegó la invitación y que no haya vencido.",
+};
+const error = messages[Astro.url.searchParams.get("error") ?? ""];
+---
+
+<InternalBase title="Ingresar">
+  <main class="grid min-h-screen place-items-center p-4">
+    <div class="card w-full max-w-sm">
+      <header class="items-center text-center">
+        <img src="/logos/logo-devias.svg" alt="Devias" class="mx-auto mb-2 h-8 w-auto" />
+        <h1>Panel interno</h1>
+        <p>Acceso solo para miembros invitados.</p>
+      </header>
+      <section class="flex flex-col gap-4">
+        {error && (
+          <div class="alert" data-variant="destructive">
+            <TriangleAlert />
+            <section>{error}</section>
+          </div>
+        )}
+        <a href="/internal/auth/login" class="btn w-full">
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+            <path fill="currentColor" d="M21.35 11.1h-9.17v2.98h5.27c-.23 1.45-1.65 4.25-5.27 4.25-3.17 0-5.76-2.62-5.76-5.85s2.59-5.85 5.76-5.85c1.8 0 3.01.77 3.7 1.43l2.52-2.43C16.78 3.97 14.7 3 12.18 3 7.12 3 3 7.03 3 12.48s4.12 9.48 9.18 9.48c5.3 0 8.82-3.72 8.82-8.96 0-.6-.07-1.06-.15-1.9Z"/>
+          </svg>
+          Continuar con Google
+        </a>
+      </section>
+    </div>
+  </main>
+</InternalBase>
