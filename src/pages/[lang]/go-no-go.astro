@@ -1,0 +1,298 @@
+---
+import { getTranslations } from '../../i18n/utils';
+import univiaUltraUrl from '../../assets/fonts/go-no-go/UniviaPro-Ultra.woff2?url';
+import robotoUrl from '../../assets/fonts/go-no-go/Roboto-Variable.woff2?url';
+import '../../styles/go-no-go/tokens.css';
+import '../../styles/go-no-go/styles.css';
+import '../../styles/go-no-go/overrides.css';
+
+export function getStaticPaths() {
+  return [
+    { params: { lang: 'es' } },
+    { params: { lang: 'en' } },
+  ];
+}
+
+const { lang = 'es' } = Astro.params;
+const t = getTranslations(lang).goNoGo;
+
+const site = Astro.site ?? new URL('https://www.devias.ar');
+const canonical = new URL(Astro.url.pathname, site);
+const alternateEs = new URL('/es/go-no-go/', site);
+const alternateEn = new URL('/en/go-no-go/', site);
+const ogImage = new URL('/images/dither-hero.webp', site);
+
+// El toggle de idioma conserva la página actual (/es/go-no-go/ <-> /en/go-no-go/).
+const switchLang = (target: string) =>
+  Astro.url.pathname.replace(/^\/(es|en)(?=\/|$)/, `/${target}`);
+const esUrl = switchLang('es');
+const enUrl = switchLang('en');
+
+const homeUrl = `/${lang}/`;
+const navLinks = t.header.nav.map((link: { label: string; href: string }) => ({
+  label: link.label,
+  href: `${homeUrl}${link.href}`,
+}));
+
+const arrow = `<svg class="btn__arrow" width="20" height="17" viewBox="-1 -1 16 14" fill="none" aria-hidden="true"><path d="M0 6h14M8 0l6 6-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+---
+
+<!doctype html>
+<html lang={lang}>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>{t.seo.title}</title>
+  <meta name="description" content={t.seo.description} />
+  <link rel="icon" href="/favicon.ico" />
+  <link rel="canonical" href={canonical} />
+  <link rel="alternate" hreflang="es" href={alternateEs} />
+  <link rel="alternate" hreflang="en" href={alternateEn} />
+  <link rel="alternate" hreflang="x-default" href={alternateEs} />
+  <meta name="generator" content={Astro.generator} />
+  <link rel="preload" href={univiaUltraUrl} as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href={robotoUrl} as="font" type="font/woff2" crossorigin />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Devias" />
+  <meta property="og:locale" content={lang === 'es' ? 'es_AR' : 'en_US'} />
+  <meta property="og:url" content={canonical} />
+  <meta property="og:title" content={t.seo.title} />
+  <meta property="og:description" content={t.seo.description} />
+  <meta property="og:image" content={ogImage} />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content={t.seo.title} />
+  <meta name="twitter:description" content={t.seo.description} />
+  <meta name="twitter:image" content={ogImage} />
+</head>
+<body class="go-no-go">
+
+  <a class="skip-link" href="#main">{t.skipLink}</a>
+
+  <!-- ============ HEADER (va sobre el hero) ============ -->
+  <header class="site-header">
+    <div class="container site-header__bar">
+      <a href={homeUrl} class="site-header__logo" aria-label={t.header.logoLabel}>
+        <img src="/logos/go-no-go/devias-logo-blanco-verde-sin-eslogan.svg" alt="Devias" width="150" height="54" />
+      </a>
+      <nav class="site-nav" aria-label={t.header.navLabel}>
+        <ul class="site-nav__list">
+          {navLinks.map((link) => (
+            <li><a href={link.href} class="site-nav__link" data-label={link.label}>{link.label}</a></li>
+          ))}
+          <li><a href={Astro.url.pathname} class="site-nav__link" data-label={t.header.current} aria-current="page">{t.header.current}</a></li>
+        </ul>
+      </nav>
+      <div class="site-header__actions">
+        <div class="lang-switch" role="group" aria-label={t.header.langLabel}>
+          <a href={esUrl} class:list={['lang-switch__opt', lang === 'es' && 'is-active']} hreflang="es" lang="es" aria-current={lang === 'es' ? 'true' : undefined}>ES</a>
+          <a href={enUrl} class:list={['lang-switch__opt', lang === 'en' && 'is-active']} hreflang="en" lang="en" aria-current={lang === 'en' ? 'true' : undefined}>EN</a>
+        </div>
+        <button type="button" class="menu-toggle" aria-controls="mobile-menu" aria-expanded="false" aria-label={t.header.openMenu} data-label-open={t.header.openMenu} data-label-close={t.header.closeMenu}>
+          <svg class="menu-toggle__open" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 5h16M4 12h16M4 19h16"/></svg>
+          <svg class="menu-toggle__close" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <div class="mobile-menu" id="mobile-menu">
+      <div class="mobile-menu__backdrop" data-menu-backdrop></div>
+      <div class="mobile-menu__panel">
+        <nav aria-label={t.header.mobileNavLabel}>
+          <ul class="mobile-menu__list">
+            {navLinks.map((link) => (
+              <li><a href={link.href} class="mobile-menu__link">{link.label}</a></li>
+            ))}
+            <li><a href={Astro.url.pathname} class="mobile-menu__link" aria-current="page">{t.header.current}</a></li>
+          </ul>
+        </nav>
+      </div>
+    </div>
+  </header>
+
+  <main id="main" tabindex="-1">
+    <!-- ============ HERO (único bloque con textura dither) ============ -->
+    <section class="hero">
+      <div class="hero__dither" data-dither data-dither-seed="583921" aria-hidden="true"></div>
+
+      <div class="container hero__inner">
+        <div class="hero__grid">
+          <div class="hero__content">
+            <p class="eyebrow eyebrow--green">{t.hero.eyebrow}</p>
+            <h1 class="display-title">
+              <span class="display-title__strong">{t.hero.titleStrong}</span>
+              <span class="display-title__soft">{t.hero.titleSoft}</span>
+            </h1>
+            <p class="hero__lead">{t.hero.lead}</p>
+
+            <div class="hero__cta">
+              <a href="#form" class="btn btn--primary btn--block">
+                <span>{t.hero.cta}</span>
+                <Fragment set:html={arrow} />
+              </a>
+            </div>
+
+            <ul class="hero__chips" aria-label={t.hero.chipsLabel}>
+              {t.hero.chips.map((chip: string, i: number) => (
+                <li class="chip"><span class="chip__num">{String(i + 1).padStart(2, '0')}</span>{chip}</li>
+              ))}
+            </ul>
+          </div>
+
+          <aside class="hero__panel" aria-label={t.hero.panelLabel}>
+            <p class="hero__panel-label">{t.hero.panelTitle}</p>
+            <ol class="hero__panel-list">
+              {t.hero.panelSteps.map((step: string) => (
+                <li><span>{step}</span><span class="text-green">[x]</span></li>
+              ))}
+            </ol>
+            <hr class="hairline" />
+            <div class="decision decision--inline">
+              <span class="decision__opt decision__opt--go">{t.hero.go}</span>
+              <span class="decision__opt">{t.hero.noGo}</span>
+            </div>
+          </aside>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ CÓMO FUNCIONA ============ -->
+    <section class="section section--light" id="como-funciona">
+      <div class="container">
+        <div class="section__head">
+          <p class="eyebrow eyebrow--muted">{t.how.eyebrow}</p>
+          <h2 class="split-title split-title--navy">
+            <span class="split-title__strong">{t.how.titleStrong}</span>
+            <span class="split-title__soft">{t.how.titleSoft}</span>
+          </h2>
+        </div>
+
+        <ol class="weeks">
+          {t.how.weeks.map((week: { num: string; label: string; title: string; text: string }, i: number) => {
+            const isFinal = i === t.how.weeks.length - 1;
+            return (
+              <li class:list={['week', isFinal && 'week--final']} tabindex="0" aria-labelledby={`w${i + 1}-label w${i + 1}-title`}>
+                <span class="week__num">{week.num}</span>
+                <div class="week__copy">
+                  <p class="week__label" id={`w${i + 1}-label`}>{week.label}</p>
+                  <h3 class="week__title" id={`w${i + 1}-title`}>{week.title}</h3>
+                </div>
+                <div class="week__more">
+                  <div class="week__more-inner">
+                    <p class="week__text">{week.text}</p>
+                    {isFinal && (
+                      <div class="decision decision--inline">
+                        <span class="decision__opt decision__opt--go">{t.hero.go}</span>
+                        <span class="decision__opt">{t.hero.noGo}</span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </li>
+            );
+          })}
+        </ol>
+      </div>
+    </section>
+
+    <!-- ============ QUÉ TE LLEVÁS ============ -->
+    <section class="section section--navy" id="entregables">
+      <div class="container split">
+        <div class="split__aside">
+          <p class="eyebrow eyebrow--green">{t.deliverables.eyebrow}</p>
+          <h2 class="section-title section-title--white">{t.deliverables.title}</h2>
+        </div>
+        <ul class="checklist split__main">
+          {t.deliverables.items.map((item: string) => (
+            <li class="checklist__item"><span class="checklist__mark">[x]</span><span>{item}</span></li>
+          ))}
+        </ul>
+      </div>
+    </section>
+
+    <!-- ============ FRASE DESTACADA ============ -->
+    <section class="section section--light section--quote">
+      <div class="container">
+        <span class="accent-bar" aria-hidden="true"></span>
+        <blockquote class="quote">
+          <p><strong>{t.quote.strong}</strong> {t.quote.rest}</p>
+        </blockquote>
+      </div>
+    </section>
+
+    <!-- ============ CTA + FORM ============ -->
+    <section class="section section--navy" id="form">
+      <div class="container split">
+        <div class="split__aside cta-copy">
+          <p class="eyebrow eyebrow--green">{t.cta.eyebrow}</p>
+          <h2 class="display-title display-title--md">
+            <span class="display-title__strong">{t.cta.titleStrong}</span>
+            <span class="display-title__soft">{t.cta.titleSoft}</span>
+          </h2>
+          <div class="note-card">
+            <span class="note-card__mark">[x]</span>
+            <p>{t.cta.note}</p>
+          </div>
+        </div>
+
+        <div class="form-card split__main">
+          {/* Se envía por fetch a /api/go-no-go (ver src/scripts/go-no-go/main.ts). */}
+          <form
+            class="lead-form"
+            id="lead-form"
+            action="#"
+            method="post"
+            novalidate
+            data-error-summary={t.form.errorSummary}
+            data-error-send={t.form.errorSend}
+          >
+            <div class="field">
+              <label class="field__label" for="f-name">{t.form.name.label}</label>
+              <input class="field__input" id="f-name" name="name" type="text" autocomplete="name" placeholder={t.form.name.placeholder} required aria-describedby="f-name-error" data-msg-missing={t.form.name.missing} />
+              <p class="field__error" id="f-name-error" hidden></p>
+            </div>
+            <div class="field">
+              <label class="field__label" for="f-company">{t.form.company.label}</label>
+              <input class="field__input" id="f-company" name="company" type="text" autocomplete="organization" placeholder={t.form.company.placeholder} required aria-describedby="f-company-error" data-msg-missing={t.form.company.missing} />
+              <p class="field__error" id="f-company-error" hidden></p>
+            </div>
+            <div class="field">
+              <label class="field__label" for="f-email">{t.form.email.label}</label>
+              <input class="field__input" id="f-email" name="email" type="email" autocomplete="email" placeholder={t.form.email.placeholder} required aria-describedby="f-email-error" data-msg-missing={t.form.email.missing} data-msg-invalid={t.form.email.invalid} />
+              <p class="field__error" id="f-email-error" hidden></p>
+            </div>
+            <div class="field">
+              <label class="field__label" for="f-phone">{t.form.phone.label} <span class="field__optional">{t.form.phone.optional}</span></label>
+              <input class="field__input" id="f-phone" name="phone" type="tel" autocomplete="tel" placeholder={t.form.phone.placeholder} />
+            </div>
+            <p class="lead-form__error" role="alert" hidden>{t.form.errorSummary}</p>
+            <button type="submit" class="btn btn--primary btn--block lead-form__submit">
+              <span>{t.form.submit}</span>
+              <Fragment set:html={arrow} />
+            </button>
+          </form>
+
+          <div class="lead-form__success" id="lead-success" hidden tabindex="-1">
+            <p class="eyebrow eyebrow--green">{t.form.successTitle}</p>
+            <p>{t.form.successText}</p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ============ FOOTER ============ -->
+  <footer class="site-footer">
+    <div class="container site-footer__inner">
+      <address class="site-footer__address">
+        {t.footer.addresses.map((address: string) => <span>{address}</span>)}
+      </address>
+      <img src="/logos/go-no-go/devias-iso-eslogan-blanco.svg" alt={t.footer.logoAlt} width="96" height="104" class="site-footer__logo" />
+    </div>
+  </footer>
+
+  <script>
+    import '../../scripts/dither-generation/init';
+    import '../../scripts/go-no-go/main';
+  </script>
+</body>
+</html>

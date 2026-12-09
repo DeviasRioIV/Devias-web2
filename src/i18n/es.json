@@ -150,5 +150,139 @@
       "601 Brickell Key Drive, Suite 901, Miami, FL 33131.",
       "San Martín 1496, Río Cuarto 5800, Córdoba, Argentina."
     ]
+  },
+  "goNoGo": {
+    "seo": {
+      "title": "Programa Go/No-Go · Devias",
+      "description": "En un mes intensivo analizamos tu operación junto a tu equipo y te entregamos una hoja de ruta clara: qué conviene construir, en qué orden, con qué inversión y si tiene sentido hacerlo ahora."
+    },
+    "skipLink": "Saltar al contenido",
+    "header": {
+      "logoLabel": "Devias — inicio",
+      "navLabel": "Principal",
+      "mobileNavLabel": "Principal (móvil)",
+      "langLabel": "Idioma",
+      "openMenu": "Abrir menú",
+      "closeMenu": "Cerrar menú",
+      "nav": [
+        {
+          "label": "Lo que resolvemos",
+          "href": "#operational-chaos"
+        },
+        {
+          "label": "Cómo trabajamos",
+          "href": "#we-dont-sell-hours"
+        }
+      ],
+      "current": "Programa Go/No-Go"
+    },
+    "hero": {
+      "eyebrow": "[ Programa Go/No-Go ]",
+      "titleStrong": "Antes de invertir en desarrollo,",
+      "titleSoft": "decidí con claridad.",
+      "lead": "En un mes intensivo analizamos tu operación junto a tu equipo y te entregamos una hoja de ruta clara: qué conviene construir, en qué orden, con qué inversión y si tiene sentido hacerlo ahora.",
+      "cta": "Empezar mi Go/No-Go",
+      "chipsLabel": "Resumen del programa",
+      "chips": [
+        "4 semanas",
+        "Hoja de ruta",
+        "Go o No-Go"
+      ],
+      "panelLabel": "Etapas del programa",
+      "panelTitle": "Programa · 4 semanas",
+      "panelSteps": [
+        "S1 · Inmersión",
+        "S2 · Diagnóstico",
+        "S3 · Solución",
+        "S4 · Decisión"
+      ],
+      "go": "[x] GO",
+      "noGo": "[ ] NO-GO"
+    },
+    "how": {
+      "eyebrow": "[ Cómo funciona ]",
+      "titleStrong": "Un mes intensivo.",
+      "titleSoft": "Cuatro semanas, una decisión.",
+      "weeks": [
+        {
+          "num": "S1",
+          "label": "Semana 1",
+          "title": "Inmersión",
+          "text": "Conversamos con los founders y el equipo y mapeamos cómo funciona de verdad la operación."
+        },
+        {
+          "num": "S2",
+          "label": "Semana 2",
+          "title": "Diagnóstico con datos",
+          "text": "Detectamos los cuellos de botella y calculamos cuánto te cuestan."
+        },
+        {
+          "num": "S3",
+          "label": "Semana 3",
+          "title": "Diseño de la solución",
+          "text": "Con lo que encontramos, definimos junto a tu equipo qué conviene construir, automatizar o cambiar, y lo priorizamos según el impacto en tu negocio."
+        },
+        {
+          "num": "S4",
+          "label": "Semana 4",
+          "title": "Decisión",
+          "text": "Te entregamos la hoja de ruta, la estimación de plazos e inversión y nuestra recomendación:"
+        }
+      ]
+    },
+    "deliverables": {
+      "eyebrow": "[ Entregables ]",
+      "title": "Qué te llevás",
+      "items": [
+        "Una hoja de ruta clara y priorizada",
+        "Una estimación realista de inversión y tiempos",
+        "Una recomendación honesta, sin compromiso de seguir con nosotros"
+      ]
+    },
+    "quote": {
+      "strong": "Si la respuesta es No-Go, te lo decimos.",
+      "rest": "Preferimos perder un proyecto antes que una relación."
+    },
+    "cta": {
+      "eyebrow": "[ Siguiente paso ]",
+      "titleStrong": "Empezar mi",
+      "titleSoft": "Go/No-Go",
+      "note": "Si decidís avanzar, lo que invertiste en el Go/No-Go se descuenta del total del proyecto."
+    },
+    "form": {
+      "name": {
+        "label": "Nombre completo",
+        "placeholder": "Tu nombre",
+        "missing": "Ingresá tu nombre."
+      },
+      "company": {
+        "label": "Empresa",
+        "placeholder": "Nombre de tu empresa",
+        "missing": "Ingresá el nombre de tu empresa."
+      },
+      "email": {
+        "label": "E-mail",
+        "placeholder": "nombre@empresa.com",
+        "missing": "Ingresá tu e-mail.",
+        "invalid": "Revisá el e-mail: tiene que verse como nombre@empresa.com."
+      },
+      "phone": {
+        "label": "Teléfono",
+        "optional": "(opcional)",
+        "placeholder": "+54 9 ..."
+      },
+      "errorSummary": "Revisá los campos marcados e intentá de nuevo.",
+      "errorSend": "No pudimos enviar tu solicitud. Intentá de nuevo en unos minutos.",
+      "submit": "Coordinar una charla",
+      "successTitle": "[x] Solicitud enviada",
+      "successText": "Gracias. Te contactamos a la brevedad para coordinar la primera conversación."
+    },
+    "footer": {
+      "addresses": [
+        "Devias LLC, 601 Brickell Key Drive, Suite 901, Miami, FL 33131.",
+        "San Martín 1496, Río Cuarto 5800, Córdoba, Argentina."
+      ],
+      "logoAlt": "Devias — Humanizing digital products"
+    }
   }
 }

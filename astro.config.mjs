@@ -21,7 +21,8 @@ export default defineConfig({
     }
   },
   redirects: {
-    "/": "/es/"
+    "/": "/es/",
+    "/go-no-go": "/es/go-no-go/"
   },
   integrations: [
     sitemap({
