@@ -1,0 +1,7 @@
+/* Ajustes para integrar la landing Go/No-Go en el sitio Astro.
+   El selector de idioma son <a> (navegación real) en vez de <button>. */
+.lang-switch__opt {
+  display: grid;
+  place-content: center;
+  text-decoration: none;
+}

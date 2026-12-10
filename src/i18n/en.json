@@ -4,7 +4,8 @@
     "close": "Close menu",
     "nav": [
       { "label": "What we solve", "href": "#operational-chaos" },
-      { "label": "How we work", "href": "#we-dont-sell-hours" }
+      { "label": "How we work", "href": "#we-dont-sell-hours" },
+      { "label": "Go/No-Go Program", "href": "/go-no-go" }
     ],
     "cta": {
       "label": "I want to scale<br>without friction",
@@ -150,5 +151,139 @@
       "601 Brickell Key Drive, Suite 901, Miami, FL 33131.",
       "San Martín 1496, Río Cuarto 5800, Córdoba, Argentina."
     ]
+  },
+  "goNoGo": {
+    "seo": {
+      "title": "Go/No-Go Program · Devias",
+      "description": "In one intensive month we analyze your operation alongside your team and deliver a clear roadmap: what's worth building, in what order, at what investment, and whether it makes sense to do it now."
+    },
+    "skipLink": "Skip to content",
+    "header": {
+      "logoLabel": "Devias — home",
+      "navLabel": "Main",
+      "mobileNavLabel": "Main (mobile)",
+      "langLabel": "Language",
+      "openMenu": "Open menu",
+      "closeMenu": "Close menu",
+      "nav": [
+        {
+          "label": "What we solve",
+          "href": "#operational-chaos"
+        },
+        {
+          "label": "How we work",
+          "href": "#we-dont-sell-hours"
+        }
+      ],
+      "current": "Go/No-Go Program"
+    },
+    "hero": {
+      "eyebrow": "[ Go/No-Go Program ]",
+      "titleStrong": "Before investing in development,",
+      "titleSoft": "decide with clarity.",
+      "lead": "In one intensive month we analyze your operation alongside your team and deliver a clear roadmap: what's worth building, in what order, at what investment, and whether it makes sense to do it now.",
+      "cta": "Start my Go/No-Go",
+      "chipsLabel": "Program summary",
+      "chips": [
+        "4 weeks",
+        "Roadmap",
+        "Go or No-Go"
+      ],
+      "panelLabel": "Program stages",
+      "panelTitle": "Program · 4 weeks",
+      "panelSteps": [
+        "W1 · Immersion",
+        "W2 · Diagnosis",
+        "W3 · Solution",
+        "W4 · Decision"
+      ],
+      "go": "[x] GO",
+      "noGo": "[ ] NO-GO"
+    },
+    "how": {
+      "eyebrow": "[ How it works ]",
+      "titleStrong": "One intensive month.",
+      "titleSoft": "Four weeks, one decision.",
+      "weeks": [
+        {
+          "num": "W1",
+          "label": "Week 1",
+          "title": "Immersion",
+          "text": "We talk with the founders and the team and map how the operation really works."
+        },
+        {
+          "num": "W2",
+          "label": "Week 2",
+          "title": "Data-driven diagnosis",
+          "text": "We find the bottlenecks and calculate how much they cost you."
+        },
+        {
+          "num": "W3",
+          "label": "Week 3",
+          "title": "Solution design",
+          "text": "Based on what we found, we define together with your team what's worth building, automating or changing, and prioritize it by its impact on your business."
+        },
+        {
+          "num": "W4",
+          "label": "Week 4",
+          "title": "Decision",
+          "text": "We deliver the roadmap, the timeline and investment estimate, and our recommendation:"
+        }
+      ]
+    },
+    "deliverables": {
+      "eyebrow": "[ Deliverables ]",
+      "title": "What you get",
+      "items": [
+        "A clear, prioritized roadmap",
+        "A realistic estimate of investment and timelines",
+        "An honest recommendation, with no commitment to keep working with us"
+      ]
+    },
+    "quote": {
+      "strong": "If the answer is No-Go, we'll tell you.",
+      "rest": "We'd rather lose a project than a relationship."
+    },
+    "cta": {
+      "eyebrow": "[ Next step ]",
+      "titleStrong": "Start my",
+      "titleSoft": "Go/No-Go",
+      "note": "If you decide to move forward, what you invested in the Go/No-Go is deducted from the total project cost."
+    },
+    "form": {
+      "name": {
+        "label": "Full name",
+        "placeholder": "Your name",
+        "missing": "Enter your name."
+      },
+      "company": {
+        "label": "Company",
+        "placeholder": "Your company name",
+        "missing": "Enter your company name."
+      },
+      "email": {
+        "label": "Email",
+        "placeholder": "name@company.com",
+        "missing": "Enter your email.",
+        "invalid": "Check your email: it should look like name@company.com."
+      },
+      "phone": {
+        "label": "Phone",
+        "optional": "(optional)",
+        "placeholder": "+1 ..."
+      },
+      "errorSummary": "Check the highlighted fields and try again.",
+      "errorSend": "We couldn't send your request. Please try again in a few minutes.",
+      "submit": "Schedule a call",
+      "successTitle": "[x] Request sent",
+      "successText": "Thank you. We'll get in touch shortly to schedule the first conversation."
+    },
+    "footer": {
+      "addresses": [
+        "Devias LLC, 601 Brickell Key Drive, Suite 901, Miami, FL 33131.",
+        "San Martín 1496, Río Cuarto 5800, Córdoba, Argentina."
+      ],
+      "logoAlt": "Devias — Humanizing digital products"
+    }
   }
 }

@@ -62,7 +62,7 @@ function buildContactEmailHtml(payload: ContactEmailPayload): string {
                   </tr>
                   <tr>
                     <td style=\"padding:12px;border:1px solid #d9e2ef;background:#f8fbff;font-weight:600;\">Teléfono</td>
-                    <td style=\"padding:12px;border:1px solid #d9e2ef;\">${escapeHtml(payload.phone)}</td>
+                    <td style=\"padding:12px;border:1px solid #d9e2ef;\">${payload.phone ? escapeHtml(payload.phone) : "No informado"}</td>
                   </tr>
                   <tr>
                     <td style=\"padding:12px;border:1px solid #d9e2ef;background:#f8fbff;font-weight:600;\">Empresa</td>
