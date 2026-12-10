@@ -4,7 +4,8 @@
     "close": "Close menu",
     "nav": [
       { "label": "What we solve", "href": "#operational-chaos" },
-      { "label": "How we work", "href": "#we-dont-sell-hours" }
+      { "label": "How we work", "href": "#we-dont-sell-hours" },
+      { "label": "Go/No-Go Program", "href": "/go-no-go" }
     ],
     "cta": {
       "label": "I want to scale<br>without friction",
