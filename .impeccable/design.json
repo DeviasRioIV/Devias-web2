@@ -1,0 +1,558 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-10T20:49:40.063346+00:00",
+  "title": "Design System: Devias",
+  "extensions": {
+    "colorMeta": {
+      "navy": {
+        "role": "primary",
+        "displayName": "Logo Navy",
+        "canonical": "#00006c",
+        "tonalRamp": [
+          "#000020",
+          "#000036",
+          "#00004c",
+          "#000061",
+          "#404091",
+          "#8080b6",
+          "#bfbfda",
+          "#e6e6f0"
+        ]
+      },
+      "signal-green": {
+        "role": "secondary",
+        "displayName": "Signal Green",
+        "canonical": "#00c800",
+        "tonalRamp": [
+          "#003c00",
+          "#006400",
+          "#008c00",
+          "#00b400",
+          "#40d640",
+          "#80e480",
+          "#bff1bf",
+          "#e6fae6"
+        ]
+      },
+      "favicon-green": {
+        "role": "secondary",
+        "displayName": "Favicon Green",
+        "canonical": "#00d000",
+        "tonalRamp": [
+          "#003e00",
+          "#006800",
+          "#009200",
+          "#00bb00",
+          "#40dc40",
+          "#80e880",
+          "#bff3bf",
+          "#e6fae6"
+        ]
+      },
+      "pale-green": {
+        "role": "secondary",
+        "displayName": "Pale Green",
+        "canonical": "#cafcca",
+        "tonalRamp": [
+          "#3d4c3d",
+          "#657e65",
+          "#8db08d",
+          "#b6e3b6",
+          "#d7fdd7",
+          "#e4fee4",
+          "#f2fef2",
+          "#fafffa"
+        ]
+      },
+      "white": {
+        "role": "neutral",
+        "displayName": "White",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "#4c4c4c",
+          "#808080",
+          "#b2b2b2",
+          "#e6e6e6",
+          "#ffffff",
+          "#ffffff",
+          "#ffffff",
+          "#ffffff"
+        ]
+      },
+      "black": {
+        "role": "neutral",
+        "displayName": "Black",
+        "canonical": "#000000",
+        "tonalRamp": [
+          "#000000",
+          "#000000",
+          "#000000",
+          "#000000",
+          "#404040",
+          "#808080",
+          "#bfbfbf",
+          "#e6e6e6"
+        ]
+      },
+      "gray-50": {
+        "role": "neutral",
+        "displayName": "Gray 50",
+        "canonical": "#fafafa",
+        "tonalRamp": [
+          "#4b4b4b",
+          "#7d7d7d",
+          "#afafaf",
+          "#e1e1e1",
+          "#fbfbfb",
+          "#fcfcfc",
+          "#fefefe",
+          "#fefefe"
+        ]
+      },
+      "lavender-paper": {
+        "role": "neutral",
+        "displayName": "Lavender Paper",
+        "canonical": "#faf9fe",
+        "tonalRamp": [
+          "#4b4b4c",
+          "#7d7c7f",
+          "#afaeb2",
+          "#e1e0e5",
+          "#fbfafe",
+          "#fcfcfe",
+          "#fefeff",
+          "#fefeff"
+        ]
+      },
+      "lavender-hairline": {
+        "role": "neutral",
+        "displayName": "Lavender Hairline",
+        "canonical": "#e5e5f2",
+        "tonalRamp": [
+          "#454549",
+          "#727279",
+          "#a0a0a9",
+          "#ceceda",
+          "#ececf5",
+          "#f2f2f8",
+          "#f8f8fc",
+          "#fcfcfe"
+        ]
+      },
+      "grid-line": {
+        "role": "neutral",
+        "displayName": "Grid Line",
+        "canonical": "#e2e2ec",
+        "tonalRamp": [
+          "#444447",
+          "#717176",
+          "#9e9ea5",
+          "#cbcbd4",
+          "#e9e9f1",
+          "#f0f0f6",
+          "#f8f8fa",
+          "#fcfcfd"
+        ]
+      },
+      "lavender-200": {
+        "role": "neutral",
+        "displayName": "Lavender 200",
+        "canonical": "#c6c6d9",
+        "tonalRamp": [
+          "#3b3b41",
+          "#63636c",
+          "#8b8b98",
+          "#b2b2c3",
+          "#d4d4e2",
+          "#e2e2ec",
+          "#f1f1f6",
+          "#f9f9fb"
+        ]
+      },
+      "lavender-ink": {
+        "role": "neutral",
+        "displayName": "Lavender Ink",
+        "canonical": "#68688a",
+        "tonalRamp": [
+          "#1f1f29",
+          "#343445",
+          "#494961",
+          "#5e5e7c",
+          "#8e8ea7",
+          "#b4b4c4",
+          "#d9d9e2",
+          "#f0f0f3"
+        ]
+      },
+      "gray-500": {
+        "role": "neutral",
+        "displayName": "Gray 500",
+        "canonical": "#8b8b98",
+        "tonalRamp": [
+          "#2a2a2e",
+          "#46464c",
+          "#61616a",
+          "#7d7d89",
+          "#a8a8b2",
+          "#c5c5cc",
+          "#e2e2e5",
+          "#f3f3f5"
+        ]
+      },
+      "nav-gray": {
+        "role": "neutral",
+        "displayName": "Nav Gray",
+        "canonical": "#606060",
+        "tonalRamp": [
+          "#1d1d1d",
+          "#303030",
+          "#434343",
+          "#565656",
+          "#888888",
+          "#b0b0b0",
+          "#d7d7d7",
+          "#efefef"
+        ]
+      },
+      "muted-gray": {
+        "role": "neutral",
+        "displayName": "Muted Gray",
+        "canonical": "#666666",
+        "tonalRamp": [
+          "#1f1f1f",
+          "#333333",
+          "#474747",
+          "#5c5c5c",
+          "#8c8c8c",
+          "#b2b2b2",
+          "#d9d9d9",
+          "#f0f0f0"
+        ]
+      },
+      "gray-700": {
+        "role": "neutral",
+        "displayName": "Gray 700",
+        "canonical": "#444444",
+        "tonalRamp": [
+          "#141414",
+          "#222222",
+          "#303030",
+          "#3d3d3d",
+          "#737373",
+          "#a2a2a2",
+          "#d0d0d0",
+          "#ececec"
+        ]
+      },
+      "body-graphite": {
+        "role": "neutral",
+        "displayName": "Body Graphite",
+        "canonical": "#333333",
+        "tonalRamp": [
+          "#0f0f0f",
+          "#1a1a1a",
+          "#242424",
+          "#2e2e2e",
+          "#666666",
+          "#999999",
+          "#cccccc",
+          "#ebebeb"
+        ]
+      },
+      "alarm-red": {
+        "role": "tertiary",
+        "displayName": "Alarm Red",
+        "canonical": "#dd3636",
+        "tonalRamp": [
+          "#421010",
+          "#6e1b1b",
+          "#9b2626",
+          "#c73131",
+          "#e66868",
+          "#ee9a9a",
+          "#f6cdcd",
+          "#fcebeb"
+        ]
+      },
+      "warning-amber": {
+        "role": "tertiary",
+        "displayName": "Warning Amber",
+        "canonical": "#edc14f",
+        "tonalRamp": [
+          "#473a18",
+          "#766028",
+          "#a68737",
+          "#d5ae47",
+          "#f2d07b",
+          "#f6e0a7",
+          "#faf0d3",
+          "#fdf9ed"
+        ]
+      },
+      "spreadsheet-yellow": {
+        "role": "tertiary",
+        "displayName": "Spreadsheet Yellow",
+        "canonical": "#f6e0a7",
+        "tonalRamp": [
+          "#4a4332",
+          "#7b7054",
+          "#ac9d75",
+          "#ddca96",
+          "#f8e8bd",
+          "#faf0d3",
+          "#fdf7e9",
+          "#fefcf6"
+        ]
+      },
+      "error-on-dark": {
+        "role": "tertiary",
+        "displayName": "Error on Dark",
+        "canonical": "#ff8a8a",
+        "tonalRamp": [
+          "#4c2929",
+          "#804545",
+          "#b26161",
+          "#e67c7c",
+          "#ffa7a7",
+          "#ffc4c4",
+          "#ffe2e2",
+          "#fff3f3"
+        ]
+      },
+      "fluid-abyss": {
+        "role": "tertiary",
+        "displayName": "Fluid Abyss",
+        "canonical": "#00010a",
+        "tonalRamp": [
+          "#000003",
+          "#000005",
+          "#000107",
+          "#000109",
+          "#404047",
+          "#808084",
+          "#bfc0c2",
+          "#e6e6e6"
+        ]
+      },
+      "fluid-electric": {
+        "role": "tertiary",
+        "displayName": "Fluid Electric",
+        "canonical": "#1a35ff",
+        "tonalRamp": [
+          "#08104c",
+          "#0d1a80",
+          "#1225b2",
+          "#1730e6",
+          "#5368ff",
+          "#8c9aff",
+          "#c6ccff",
+          "#e8ebff"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display-xl": {
+        "displayName": "Display XL",
+        "purpose": "Hero and closing slogans, uppercase Univia Ultra."
+      },
+      "display-lg": {
+        "displayName": "Display LG",
+        "purpose": "Mobile slogans, project names."
+      },
+      "headline-md": {
+        "displayName": "Headline MD",
+        "purpose": "Roboto section headings."
+      },
+      "headline-sm": {
+        "displayName": "Headline SM",
+        "purpose": "Sub-headings, card titles."
+      },
+      "body-lg": {
+        "displayName": "Body LG",
+        "purpose": "Hero leads, CTA tile labels."
+      },
+      "body-md": {
+        "displayName": "Body MD",
+        "purpose": "Running copy and inputs."
+      },
+      "body-sm": {
+        "displayName": "Body SM",
+        "purpose": "Helper text, pill buttons."
+      },
+      "label-mono": {
+        "displayName": "Label Mono",
+        "purpose": "Chips, toggles, decision tags."
+      },
+      "eyebrow": {
+        "displayName": "Eyebrow",
+        "purpose": "Bracketed uppercase section eyebrows."
+      }
+    },
+    "shadows": [
+      {
+        "name": "hairline-light",
+        "value": "inset 0 0 0 1px #e5e5f2",
+        "purpose": "Border on light surfaces (not elevation)."
+      },
+      {
+        "name": "hairline-dark",
+        "value": "inset 0 0 0 1px rgba(229,229,242,0.25)",
+        "purpose": "Border on navy for inputs, chips, ghost elements."
+      },
+      {
+        "name": "hairline-focus",
+        "value": "inset 0 0 0 1px #00c800",
+        "purpose": "Input focus on navy."
+      }
+    ],
+    "motion": [
+      {
+        "name": "state",
+        "value": "150ms ease",
+        "purpose": "Hover/focus color and hairline changes."
+      },
+      {
+        "name": "panel",
+        "value": "300ms ease-out",
+        "purpose": "Mobile menu slide and backdrop fade."
+      },
+      {
+        "name": "expand",
+        "value": "cubic-bezier(.16, 1, .3, 1) 600-700ms",
+        "purpose": "Go/No-Go week panels expanding on desktop."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "md",
+        "value": "768px"
+      },
+      {
+        "name": "lg",
+        "value": "1024px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Pill Button",
+      "kind": "button",
+      "refersTo": "button-primary-pill",
+      "description": "Inline primary CTA: signal green fill, navy text, turns white on hover.",
+      "html": "<button class=\"ds-btn-pill\">Empezar mi Go/No-Go <svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M5 12h14\"/><path d=\"m12 5 7 7-7 7\"/></svg></button>",
+      "css": ".ds-btn-pill{display:inline-flex;align-items:center;gap:10px;border:0;cursor:pointer;font-family:'Roboto',system-ui,sans-serif;font-size:14px;font-weight:600;line-height:1;padding:16px 24px;border-radius:66px;background:#00c800;color:#00006c;transition:background-color .15s ease,color .15s ease}.ds-btn-pill:hover{background:#ffffff}.ds-btn-pill:focus-visible{outline:2px solid #00c800;outline-offset:3px}"
+    },
+    {
+      "name": "CTA Tile (green)",
+      "kind": "custom",
+      "refersTo": "cta-tile-green",
+      "description": "Home hero/menu CTA block: arrow top-right, two-line label bottom-left.",
+      "html": "<a class=\"ds-tile ds-tile--green\" href=\"#\"><span class=\"ds-tile__arrow\"><svg width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M5 12h14\"/><path d=\"m12 5 7 7-7 7\"/></svg></span><span class=\"ds-tile__label\">Quiero escalar<br>sin fricción</span></a>",
+      "css": ".ds-tile{display:flex;flex-direction:column;justify-content:space-between;width:205px;height:154px;padding:24px;border-radius:8px;text-decoration:none;font-family:'Roboto',system-ui,sans-serif;font-size:20px;line-height:1.2;box-sizing:border-box}.ds-tile__arrow{align-self:flex-end}.ds-tile--green{background:#00c800;color:#00006c}.ds-tile--green:focus-visible{outline:2px solid #00006c;outline-offset:3px}"
+    },
+    {
+      "name": "CTA Tile (navy)",
+      "kind": "custom",
+      "refersTo": "cta-tile-navy",
+      "description": "Secondary home CTA block in navy with white text.",
+      "html": "<a class=\"ds-tile2\" href=\"#\"><span class=\"ds-tile2__arrow\"><svg width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M5 12h14\"/><path d=\"m12 5 7 7-7 7\"/></svg></span><span>Ver cómo<br>trabajamos</span></a>",
+      "css": ".ds-tile2{display:flex;flex-direction:column;justify-content:space-between;width:205px;height:154px;padding:24px;border-radius:8px;text-decoration:none;box-sizing:border-box;font-family:'Roboto',system-ui,sans-serif;font-size:20px;line-height:1.2;background:#00006c;color:#ffffff}.ds-tile2__arrow{align-self:flex-end}.ds-tile2:focus-visible{outline:2px solid #00c800;outline-offset:3px}"
+    },
+    {
+      "name": "Input on Navy",
+      "kind": "input",
+      "refersTo": "input-on-dark",
+      "description": "Go/No-Go form field: translucent fill, hairline turns green on focus.",
+      "html": "<div class=\"ds-field-wrap\"><label class=\"ds-field-label\">E-mail</label><input class=\"ds-input\" placeholder=\"nombre@empresa.com\"></div>",
+      "css": ".ds-field-wrap{background:#00006c;padding:24px;display:flex;flex-direction:column;gap:8px;width:320px}.ds-field-label{font-family:'Roboto Mono',ui-monospace,monospace;font-size:12px;font-weight:600;color:rgba(255,255,255,.75);text-transform:uppercase;letter-spacing:.5px}.ds-input{height:44px;padding:0 12px;border:0;border-radius:8px;background:rgba(250,249,254,.15);box-shadow:inset 0 0 0 1px rgba(229,229,242,.25);font-family:'Roboto',system-ui,sans-serif;font-size:16px;color:#fff;transition:box-shadow .15s ease}.ds-input::placeholder{color:rgba(255,255,255,.5)}.ds-input:focus{outline:none;box-shadow:inset 0 0 0 1px #00c800}"
+    },
+    {
+      "name": "Navigation Link",
+      "kind": "nav",
+      "refersTo": null,
+      "description": "Desktop nav link with the sliding green bar.",
+      "html": "<nav class=\"ds-nav\"><a class=\"ds-nav__link\" href=\"#\">Lo que resolvemos<span></span></a><a class=\"ds-nav__link\" href=\"#\">Cómo trabajamos<span></span></a></nav>",
+      "css": ".ds-nav{display:flex;gap:16px}.ds-nav__link{display:inline-flex;flex-direction:column;overflow:hidden;text-decoration:none;font-family:'Roboto',system-ui,sans-serif;font-size:16px;color:#606060;transition:color .15s ease}.ds-nav__link span{display:block;width:20px;height:8px;background:#00c800;transform:translateX(-100%);transition:transform .15s ease}.ds-nav__link:hover,.ds-nav__link:focus-visible{color:#00006c;font-weight:700;outline:none}.ds-nav__link:hover span,.ds-nav__link:focus-visible span{transform:none}"
+    },
+    {
+      "name": "Language Toggle",
+      "kind": "nav",
+      "refersTo": "lang-switch-active",
+      "description": "ES/EN switch; active option filled navy.",
+      "html": "<div class=\"ds-lang\"><a class=\"ds-lang__opt is-active\" href=\"#\">ES</a><a class=\"ds-lang__opt\" href=\"#\">EN</a></div>",
+      "css": ".ds-lang{display:inline-flex;padding:4px;border-radius:6px;box-shadow:inset 0 0 0 1px #e5e5f2}.ds-lang__opt{font-family:'Roboto Mono',ui-monospace,monospace;font-size:12px;font-weight:700;padding:4px 12px;border-radius:4px;color:#666666;text-decoration:none}.ds-lang__opt.is-active{background:#00006c;color:#fff}.ds-lang__opt:focus-visible{outline:2px solid #00c800;outline-offset:2px}"
+    },
+    {
+      "name": "Chips and Decision Tags",
+      "kind": "chip",
+      "refersTo": "decision-go",
+      "description": "Mono chips and the paired [x] GO / [ ] NO-GO tags on navy.",
+      "html": "<div class=\"ds-chips\"><span class=\"ds-chip\"><b>4</b> semanas</span><span class=\"ds-chip\">Hoja de ruta</span><span class=\"ds-dec ds-dec--go\">[x] GO</span><span class=\"ds-dec\">[ ] NO-GO</span></div>",
+      "css": ".ds-chips{background:#00006c;padding:24px;display:flex;flex-wrap:wrap;gap:8px}.ds-chip{padding:12px 10px;border-radius:4px;box-shadow:inset 0 0 0 1px rgba(229,229,242,.25);font-family:'Roboto Mono',ui-monospace,monospace;font-size:11px;font-weight:600;letter-spacing:.5px;text-transform:uppercase;color:#fff}.ds-chip b{color:#00c800}.ds-dec{padding:12px;border-radius:4px;box-shadow:inset 0 0 0 1px rgba(229,229,242,.25);font-family:'Roboto Mono',ui-monospace,monospace;font-size:14px;font-weight:600;color:#fff}.ds-dec--go{background:#00c800;color:#00006c;box-shadow:none}"
+    },
+    {
+      "name": "Project Logo Card",
+      "kind": "card",
+      "refersTo": "card-light",
+      "description": "White card with 2px lavender border that turns navy on hover.",
+      "html": "<a class=\"ds-card\" href=\"#\">HEXAGON</a>",
+      "css": ".ds-card{display:flex;align-items:center;justify-content:center;width:280px;height:154px;padding:24px;box-sizing:border-box;background:#fff;border:2px solid #e5e5f2;border-radius:8px;text-decoration:none;font-family:'Univia Pro',sans-serif;font-weight:900;font-size:24px;color:#00006c;transition:border-color .2s ease}.ds-card:hover{border-color:#00006c}.ds-card:focus-visible{outline:2px solid #00c800;outline-offset:3px}"
+    }
+  ],
+  "narrative": {
+    "northStar": "El Diagnóstico Franco",
+    "overview": "Devias looks like a frank technical report delivered by people who have already seen your operation. Headlines name the problem in uppercase Univia, set as a two-line hit: the first line in heavy white or navy, the second in light signal green. Mono labels mark state the way a checklist does: `[x] GO`, `[ ] NO-GO`, `[ Entregables ]`. Content comes before ornament. Every decorative layer (dithered photographs, the error windows, the Excel that turns into a system) works as evidence of the diagnosis, not as atmosphere.\n\nThe palette is two flat brand colors on white: navy for depth and authority, signal green for the decision. Pages alternate between full-bleed navy bands and white bands. Density is moderate, with generous vertical rhythm (64–96px between sections) and compact, solid blocks inside each section. The system is flat. Depth comes from color planes, 1px inset hairlines and dithered imagery, never from drop shadows.\n\nThe system has two implementations of equal standing. The home and the case-study pages use Tailwind 4 (`src/styles/global.css` and utilities in `src/components`). The Go/No-Go landing uses plain CSS on tokens (`src/styles/go-no-go/tokens.css` and `styles.css`). They share palette, type families and form language. Where they differ, this document names both.",
+    "keyCharacteristics": [
+      "Two flat brand colors: navy `#00006c` and signal green `#00c800`, on white.",
+      "Uppercase Univia display headlines split into a heavy line and a light green line.",
+      "Roboto Mono labels and brackets as state markers (`[x]`, `[ ]`, `[ Section ]`).",
+      "Dithered photography and canvases as the signature texture.",
+      "Flat surfaces; hairlines are inset `box-shadow`, never elevation.",
+      "Solid CTA blocks with an arrow in the corner, read as a decision already made."
+    ],
+    "rules": [
+      {
+        "name": "The Green-on-Navy Rule",
+        "body": "Signal green as text lives on navy, never on white (2.3:1 fails). On white, green appears only as a fill (CTA, underline bar, dot) with navy text on it.",
+        "section": "colors"
+      },
+      {
+        "name": "The Two-Ink Rule",
+        "body": "Each screen is built from navy and green on white. Red, amber and yellow belong to the diagnosis visuals that depict chaos; they never become UI chrome.",
+        "section": "colors"
+      },
+      {
+        "name": "The Split Headline Rule",
+        "body": "Major headlines are two voices. The first line carries the weight (Univia 900 or Roboto 700, white on navy or navy on white). The second line answers it lighter (Univia 400 or Roboto 400, in signal green on navy). Examples: \"BUSINESS FIRST / CODE SECOND\" and \"Antes de invertir en desarrollo, / decidí con claridad.\"",
+        "section": "typography"
+      },
+      {
+        "name": "The Bracket Rule",
+        "body": "Mono labels speak in brackets and checkboxes: `[ Cómo funciona ]`, `[x] GO`, `[ ] NO-GO`, `S1 · Inmersión`. They are state markers, not decoration. Don't use them for running prose.",
+        "section": "typography"
+      },
+      {
+        "name": "The No-Lift Rule",
+        "body": "Nothing floats. When something must stand out, change its plane color (white → navy → green) or its hairline (lavender → navy or green on hover/focus). Never add a drop shadow.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "**Do** build each screen from navy `#00006c` and signal green `#00c800` on white, alternating navy and white bands.",
+      "**Do** set major headlines as a split: a heavy first line, then a light green second line on navy.",
+      "**Do** put signal green text only on navy grounds; on white, use green as a fill with navy text.",
+      "**Do** draw hairlines as `box-shadow: inset 0 0 0 1px` in lavender `#e5e5f2` (25% on navy), and use 8px radius for cards, inputs and tiles.",
+      "**Do** mark state with Roboto Mono brackets (`[x]`, `[ ]`, `[ Label ]`) and keep the 2px green focus ring with a 3px offset.",
+      "**Do** gate every animation behind `prefers-reduced-motion`, and keep 44px touch targets.",
+      "**Do** keep tokens in sync: a new color or size goes into both `global.css` `@theme` and `tokens.css`, or neither."
+    ],
+    "donts": [
+      "**Don't** add drop shadows, gradients on UI chrome, or glassmorphism; the system is flat.",
+      "**Don't** set signal green text on white (2.3:1).",
+      "**Don't** use alarm red, warning amber or spreadsheet yellow outside the diagnostic visuals.",
+      "**Don't** use 20% white (`text-on-dark-faint`) for text anyone must read; it is decorative only (1.6:1).",
+      "**Don't** replace dithered imagery with clean stock photography.",
+      "**Don't** hard-code new grays: reuse `#666666` / `#333333` / `#e5e5f2` and their tokens instead of one-off hexes."
+    ]
+  }
+}
