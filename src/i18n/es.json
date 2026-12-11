@@ -110,17 +110,26 @@
     "diagnosticSteps": [
       {
         "title": "Diagnóstico",
-        "description": "Entendemos tu operación de punta a punta y te mostramos, con datos, dónde están los cuellos de botella."
+        "description": "Entendemos tu operación de punta a punta y te mostramos, con datos, dónde están los cuellos de botella. Definimos el alcance y el impacto real en tu negocio."
       },
       {
         "title": "Diseño de solución",
-        "description": "Diseñamos la solución con vos, alineada a cómo opera realmente tu negocio."
+        "description": "Diseñamos la solución con vos, alineada a cómo opera realmente tu negocio, y un senior define con qué construirla: enfoque, herramientas e infraestructura."
       },
       {
         "title": "Desarrollo e implementación",
-        "description": "Construimos lo necesario para que tu operación pueda sostener el crecimiento que ya estás generando."
+        "description": "Un equipo especializado construye y testea lo necesario para que tu operación pueda sostener el crecimiento que ya estás generando."
       }
     ],
+    "diagnosticProgram": {
+      "label": "Programa Go/No-Go · 1 mes",
+      "title": "Go / No-Go",
+      "text": "Te entregamos una hoja de ruta clara, con plazos e inversión estimados, y nuestra recomendación honesta.",
+      "note": "Si es No-Go, te lo decimos.",
+      "goLabel": "Si es Go",
+      "discount": "Lo que invertiste en el Go/No-Go se descuenta del total del proyecto.",
+      "cta": "Conocé el Programa Go/No-Go"
+    },
     "humanizing": {
       "title": "Humanizing",
       "subtitle": "Digital products",
