@@ -1,29 +1,316 @@
 ---
+import { ArrowRight } from '@lucide/astro';
 
 type DiagnosticStep = {
   title: string;
   description: string;
 }
 
-interface Props {
-  t: DiagnosticStep[];
+type DiagnosticProgram = {
+  label: string;
+  title: string;
+  text: string;
+  note: string;
+  goLabel: string;
+  discount: string;
+  cta: string;
 }
 
-const { t } = Astro.props;
+interface Props {
+  t: DiagnosticStep[];
+  program: DiagnosticProgram;
+  lang: string;
+}
+
+const { t, program, lang } = Astro.props;
+const programSteps = t.slice(0, 2);
+const goSteps = t.slice(2);
 ---
 
-<section class="flex flex-col gap-2.5 px-2.5 md:max-w-[745px] md:mx-auto md:mt-[96px]">
-  <!-- steps -->
-  {
-    t.map((step, index) => (
-      <div class="flex gap-2.5" style={{paddingLeft: `${index * 20}px`}}>
-        <span class="font-univia-ultra font-black text-[64px] text-primary leading-16">{index + 1}</span>
-        <!-- card -->
-        <div class="border border-outline rounded-lg p-6">
-          <h4 class="font-univia-ultra uppercase text-[20px] text-primary">{step.title}</h4>
-          <p class="font-roboto-mono text-[16px] text-justify text-black">{step.description}</p>
-        </div>
-      </div>
-    ))
-  }
+<section class="diagnostic-steps">
+  <!-- Pasos 1 y 2: componen el Programa Go/No-Go -->
+  <div class="program">
+    <p class="tag">{program.label}</p>
+    <ol class="steps">
+      {
+        programSteps.map((step, index) => (
+          <li class="step">
+            <span class="step-num" aria-hidden="true">{index + 1}</span>
+            <div>
+              <h4 class="step-title">{step.title}</h4>
+              <p class="step-text">{step.description}</p>
+            </div>
+          </li>
+        ))
+      }
+    </ol>
+  </div>
+
+  <!-- Resultado del programa: la decisión Go / No-Go -->
+  <div class="decision">
+    <p class="decision-title">{program.title}</p>
+    <p class="decision-text">{program.text}</p>
+    <p class="decision-note">{program.note}</p>
+  </div>
+
+  <!-- Paso 3: solo si es Go -->
+  <div class="go-branch">
+    <p class="tag tag--go">{program.goLabel}</p>
+    <ol class="steps" start={programSteps.length + 1}>
+      {
+        goSteps.map((step, index) => (
+          <li class="step">
+            <span class="step-num" aria-hidden="true">{index + programSteps.length + 1}</span>
+            <div>
+              <h4 class="step-title">{step.title}</h4>
+              <p class="step-text">{step.description}</p>
+            </div>
+          </li>
+        ))
+      }
+    </ol>
+    <p class="go-discount">{program.discount}</p>
+  </div>
+
+  <div class="cta-wrap">
+    <a class="step-cta" href={`/${lang}/go-no-go/`}>
+      {program.cta}
+      <ArrowRight class="step-cta-arrow" size={18} aria-hidden="true" />
+    </a>
+  </div>
 </section>
+
+<style>
+  .diagnostic-steps {
+    --connector-gap: 32px;
+    /* Alineada con el centro de la columna de números (padding 24 + 56 / 2). */
+    --connector-x: 52px;
+    padding: 0 10px;
+    max-width: 745px;
+    margin-inline: auto;
+  }
+
+  @media (min-width: 768px) {
+    .diagnostic-steps {
+      margin-top: 96px;
+    }
+  }
+
+  /* Pasos 1 y 2: card con borde que los agrupa como Programa Go/No-Go. */
+  .program {
+    padding: 19px 23px 3px;
+    border: 1px dashed var(--color-primary);
+    border-radius: 8px;
+  }
+
+  .tag {
+    display: inline-block;
+    padding: 4px 8px;
+    border-radius: 4px;
+    background: var(--color-primary);
+    color: #fff;
+    font-family: var(--font-roboto-mono);
+    font-weight: 600;
+    font-size: 12px;
+    line-height: 1.4;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+
+  .tag--go {
+    background: var(--color-secondary);
+    color: var(--color-primary);
+  }
+
+  .steps {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .step {
+    display: grid;
+    grid-template-columns: 56px minmax(0, 1fr);
+    gap: 16px;
+    padding: 22px 0;
+  }
+
+  .step + .step {
+    box-shadow: inset 0 1px 0 #e5e5f2;
+  }
+
+  .step-num {
+    font-family: var(--font-univia-ultra);
+    font-weight: 900;
+    font-size: 56px;
+    line-height: 0.9;
+    color: var(--color-primary);
+  }
+
+  .step-title {
+    margin-bottom: 8px;
+    font-family: var(--font-univia-ultra);
+    font-size: 20px;
+    line-height: 1.15;
+    text-transform: uppercase;
+    text-wrap: balance;
+    color: var(--color-primary);
+  }
+
+  .step-text {
+    max-width: 62ch;
+    font-family: var(--font-roboto-mono);
+    font-size: 15px;
+    line-height: 1.6;
+    color: #333;
+  }
+
+  /* Card navy con la decisión Go / No-Go. */
+  .decision {
+    position: relative;
+    margin-top: var(--connector-gap);
+    padding: 28px 24px;
+    border-radius: 8px;
+    background: var(--color-primary);
+  }
+
+  .decision-title {
+    margin-bottom: 12px;
+    font-family: var(--font-univia-ultra);
+    font-size: 28px;
+    line-height: 1;
+    text-transform: uppercase;
+    color: #fff;
+  }
+
+  .decision-text {
+    max-width: 52ch;
+    font-family: var(--font-roboto);
+    font-size: 17px;
+    line-height: 1.5;
+    color: #fff;
+  }
+
+  .decision-note {
+    margin-top: 12px;
+    font-family: var(--font-roboto-mono);
+    font-weight: 700;
+    font-size: 14px;
+    line-height: 1.5;
+    color: var(--color-secondary);
+  }
+
+  /* Paso 3: card propia, fuera del programa, alineada con las columnas de arriba. */
+  .go-branch {
+    position: relative;
+    margin-top: var(--connector-gap);
+    padding: 20px 24px 24px;
+    border-radius: 8px;
+    box-shadow: inset 0 0 0 1px #e5e5f2;
+  }
+
+  .go-branch .step {
+    padding-bottom: 12px;
+  }
+
+  .go-discount {
+    margin-left: 72px;
+    max-width: 52ch;
+    font-family: var(--font-roboto);
+    font-size: 14px;
+    line-height: 1.5;
+    color: #666;
+  }
+
+  /* Línea vertical que conecta las tres cards (programa → decisión → paso 3). */
+  .decision::before,
+  .go-branch::before {
+    content: '';
+    position: absolute;
+    bottom: 100%;
+    left: var(--connector-x);
+    width: 1px;
+    height: var(--connector-gap);
+    background: var(--color-primary);
+    transform: translateX(-50%);
+  }
+
+  .cta-wrap {
+    display: flex;
+    justify-content: center;
+    margin-top: 40px;
+  }
+
+  @media (min-width: 768px) {
+    .decision {
+      padding: 32px 24px 32px 96px;
+    }
+  }
+
+  @media (max-width: 599px) {
+    .diagnostic-steps {
+      --connector-x: 36px;
+    }
+
+    .program {
+      padding: 15px 15px 3px;
+    }
+
+    .go-branch {
+      padding: 16px 16px 20px;
+    }
+
+    .step {
+      grid-template-columns: 40px minmax(0, 1fr);
+      gap: 12px;
+    }
+
+    .step-num {
+      font-size: 44px;
+    }
+
+    .go-discount {
+      margin-left: 52px;
+    }
+  }
+
+  .step-cta {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    padding: 14px 22px;
+    border-radius: 66px;
+    background: var(--color-secondary);
+    color: var(--color-primary);
+    font-family: var(--font-roboto);
+    font-weight: 600;
+    font-size: 15px;
+    line-height: 1.2;
+    text-decoration: none;
+    transition: background-color 0.2s ease, color 0.2s ease;
+  }
+
+  .step-cta:hover {
+    background: var(--color-primary);
+    color: #fff;
+  }
+
+  .step-cta:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 3px;
+  }
+
+  .step-cta :global(.step-cta-arrow) {
+    flex: none;
+    transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .step-cta:hover :global(.step-cta-arrow) {
+    transform: translateX(4px);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .step-cta:hover :global(.step-cta-arrow) {
+      transform: none;
+    }
+  }
+</style>

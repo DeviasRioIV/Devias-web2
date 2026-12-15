@@ -109,18 +109,27 @@
     },
     "diagnosticSteps": [
       {
-        "title": "Diagnostic",
-        "description": "We understand your operation end to end and show you, with data, where the bottlenecks are."
+        "title": "Diagnosis",
+        "description": "We understand your operation end to end and show you, with data, where the bottlenecks are. We define the scope and the real impact on your business."
       },
       {
         "title": "Solution design",
-        "description": "We design the solution with you, aligned with how your business really operates."
+        "description": "We design the solution with you, aligned with how your business really operates, and a senior defines what to build it with: approach, tools and infrastructure."
       },
       {
         "title": "Development and implementation",
-        "description": "We build what is necessary for your operation to sustain the growth you are already generating."
+        "description": "A specialized team builds and tests what's needed so your operation can sustain the growth you're already generating."
       }
     ],
+    "diagnosticProgram": {
+      "label": "Go/No-Go Program · 1 month",
+      "title": "Go / No-Go",
+      "text": "We deliver a clear roadmap, with estimated timelines and investment, and our honest recommendation.",
+      "note": "If it's a No-Go, we'll tell you.",
+      "goLabel": "If it's a Go",
+      "discount": "What you invested in the Go/No-Go is deducted from the total project cost.",
+      "cta": "Explore the Go/No-Go Program"
+    },
     "humanizing": {
       "title": "Humanizing",
       "subtitle": "Digital products",
