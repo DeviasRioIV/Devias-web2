@@ -4,6 +4,7 @@
 // Any panel member can edit the general list for now.
 import { ArrowLeft, Bell, Mail, Save, Send, TriangleAlert } from "@lucide/astro";
 import RecipientsPicker from "../../../../components/Internal/RecipientsPicker.astro";
+import KeepScroll from "../../../../components/Internal/KeepScroll.astro";
 import InternalLayout from "../../../../layouts/InternalLayout.astro";
 import type { ToastMessage } from "../../../../components/Internal/Toaster.astro";
 import { renderDigestEmail } from "../../../../lib/internal/alerts/emailTemplate";
@@ -273,36 +274,5 @@ const previewSrc = `/internal/renewals/alerts/preview${previewAs === "external" 
       </section>
     </div>
   </div>
+  <KeepScroll />
 </InternalLayout>
-
-<script>
-  // Every button on this page (send test, simulate, save, "see as member/external")
-  // reloads the page. Remember where the user was and put them back there, so the
-  // result shows up right under the button they pressed instead of at the top.
-  const KEY = "alerts-scroll";
-  const save = () => sessionStorage.setItem(KEY, JSON.stringify({ path: location.pathname, y: window.scrollY }));
-
-  document.addEventListener("submit", save);
-  document.addEventListener("click", (event) => {
-    // Same-page links only (the member / external preview toggle).
-    const link = (event.target as HTMLElement).closest("a");
-    if (link && new URL(link.href, location.href).pathname === location.pathname) save();
-  });
-
-  const saved = sessionStorage.getItem(KEY);
-  if (saved) {
-    sessionStorage.removeItem(KEY); // one-shot: a normal visit still starts at the top
-    const { path, y } = JSON.parse(saved);
-    if (path === location.pathname) {
-      history.scrollRestoration = "manual";
-      // The page may not have its final height yet (styles, preview iframe), and the
-      // browser clamps the scroll to the current height: retry each frame until it lands.
-      const started = performance.now();
-      const restore = () => {
-        window.scrollTo({ top: y, left: 0, behavior: "instant" });
-        if (Math.abs(window.scrollY - y) > 2 && performance.now() - started < 2000) requestAnimationFrame(restore);
-      };
-      restore();
-    }
-  }
-</script>

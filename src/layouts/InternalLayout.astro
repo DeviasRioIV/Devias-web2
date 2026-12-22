@@ -1,6 +1,6 @@
 ---
 // Admin shell: sidebar on the left, content on the right.
-import { Building2, CalendarClock, LayoutDashboard, LogOut, Menu, Users } from "@lucide/astro";
+import { Building2, CalendarClock, FileText, LayoutDashboard, LogOut, Menu, Users } from "@lucide/astro";
 import ThemeToggle from "../components/Internal/ThemeToggle.astro";
 import Toaster from "../components/Internal/Toaster.astro";
 import type { ToastMessage } from "../components/Internal/Toaster.astro";
@@ -33,6 +33,7 @@ const pathname = Astro.url.pathname.replace(/^\/es(?=\/internal)/, "");
 const nav = [
   { href: "/internal", label: "Inicio", icon: LayoutDashboard, superAdminOnly: false },
   { href: "/internal/clients", label: "Clientes", icon: Building2, superAdminOnly: false },
+  { href: "/internal/reports", label: "Reportes", icon: FileText, superAdminOnly: false },
   { href: "/internal/renewals", label: "Vencimientos", icon: CalendarClock, superAdminOnly: false },
   { href: "/internal/users", label: "Usuarios", icon: Users, superAdminOnly: true },
 ].filter((item) => !item.superAdminOnly || profile?.role === "super_admin");
@@ -46,7 +47,7 @@ const roleLabel = profile?.role === "super_admin" ? "Super admin" : "Admin";
 ---
 
 <InternalBase title={title}>
-  <aside id="sidebar" class="sidebar" data-side="left">
+  <aside id="sidebar" class="sidebar print:hidden" data-side="left">
     <nav aria-label="Navegación del panel">
       <header class="px-2 pt-2 pb-1 bg-red">
         <a href="/internal" class="flex items-center justify-center gap-2 font-semibold text-primary">
@@ -103,8 +104,8 @@ const roleLabel = profile?.role === "super_admin" ? "Super admin" : "Admin";
     </nav>
   </aside>
 
-  <main class="min-h-screen bg-muted/40">
-    <div class="flex items-center gap-2 border-b px-4 py-3 md:hidden">
+  <main class="min-h-screen bg-muted/40 print:min-h-0 print:bg-white">
+    <div class="flex items-center gap-2 border-b px-4 py-3 md:hidden print:hidden">
       <button
         type="button"
         class="btn"
@@ -117,7 +118,7 @@ const roleLabel = profile?.role === "super_admin" ? "Super admin" : "Admin";
       </button>
       <span class="font-medium">{title}</span>
     </div>
-    <div class="mx-auto w-full max-w-5xl p-4 md:p-8">
+    <div class="mx-auto w-full max-w-5xl p-4 md:p-8 print:max-w-none print:p-0">
       <slot />
     </div>
   </main>

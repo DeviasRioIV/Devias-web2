@@ -1,0 +1,531 @@
+---
+// The report editor. The sheet in the middle IS the report (what the client will
+// get): every item can be edited, removed or deleted right there. A report is
+// just a client + a period; its content is the client's items dated inside it.
+import {
+  ArrowLeft,
+  ClipboardPaste,
+  EyeOff,
+  Pencil,
+  Plus,
+  Printer,
+  RotateCcw,
+  Save,
+  Trash2,
+  TriangleAlert,
+} from "@lucide/astro";
+import KeepScroll from "../../../../components/Internal/KeepScroll.astro";
+import PeriodPicker from "../../../../components/Internal/PeriodPicker.astro";
+import InternalLayout from "../../../../layouts/InternalLayout.astro";
+import { DEFAULT_BRAND_COLOR, firstIssue, formatDate, uuidSchema, type Client } from "../../../../lib/internal/clients";
+import { signedLogoUrls } from "../../../../lib/internal/clientLogo";
+import { flashToasts } from "../../../../lib/internal/flash";
+import { PRESETS, isValidDay, periodLabel, presetRange, shortDay, todayAR } from "../../../../lib/internal/reports/dates";
+import { groupBySection } from "../../../../lib/internal/reports/group";
+import { MAX_PASTE_CHARS, parseReportText } from "../../../../lib/internal/reports/parseText";
+import {
+  MAX_IMPORT_ITEMS,
+  countOutsidePeriod,
+  loadPeriodItems,
+  nextPosition,
+  parseImportRows,
+  parseItemForm,
+  parseReportForm,
+  previewRowsFromForm,
+  reportFormValues,
+  sectionNames,
+  type PreviewRow,
+  type Report,
+  type ReportFormValues,
+} from "../../../../lib/internal/reports/reports";
+
+export const prerender = false;
+
+const supabase = Astro.locals.supabase;
+const me = Astro.locals.profile!;
+
+const parsedId = uuidSchema.safeParse(Astro.params.id);
+if (!parsedId.success) return Astro.redirect("/internal/reports?error=not_found");
+const id = parsedId.data;
+const here = `/internal/reports/${id}`;
+const back = (key: "ok" | "error", code: string) => Astro.redirect(`${here}?${key}=${code}`);
+
+const { data: report } = await supabase.from("reports").select("*").eq("id", id).maybeSingle<Report>();
+if (!report) return Astro.redirect("/internal/reports?error=not_found");
+const { data: client } = await supabase
+  .from("clients")
+  .select("*")
+  .eq("id", report.client_id)
+  .single<Client & { logo_path: string | null }>();
+if (!client) return Astro.redirect("/internal/reports?error=not_found");
+
+const today = todayAR();
+const inPeriod = (day: string) => day >= report.period_start && day <= report.period_end;
+const defaultItemDate = inPeriod(today) ? today : report.period_end;
+
+let formError: string | undefined;
+let reportValues: ReportFormValues | undefined; // re-render after a validation error
+let addValues: Record<string, string> | undefined;
+let preview: { rows: PreviewRow[]; itemDate: string; ignored: string[]; text: string } | undefined;
+
+if (Astro.request.method === "POST") {
+  const form = await Astro.request.formData();
+  const intent = String(form.get("intent") ?? "");
+  const itemId = uuidSchema.safeParse(form.get("item_id"));
+  const mine = { client_id: report.client_id };
+
+  if (intent === "update_report") {
+    form.set("client_id", report.client_id); // the client of a report doesn't change
+    const parsed = parseReportForm(form);
+    if (!parsed.success) {
+      reportValues = reportFormValues(form);
+      formError = firstIssue(parsed.error);
+    } else {
+      const { client_id: _client, ...changes } = parsed.data;
+      const { error } = await supabase.from("reports").update(changes).eq("id", id);
+      if (error) {
+        console.error("[internal/reports] update failed:", error);
+        return back("error", "server");
+      }
+      return back("ok", "saved");
+    }
+  } else if (intent === "add_item") {
+    const parsed = parseItemForm(form);
+    if (!parsed.success) {
+      addValues = Object.fromEntries(["section", "title", "body", "item_date"].map((k) => [k, String(form.get(k) ?? "")]));
+      formError = firstIssue(parsed.error);
+    } else {
+      const position = await nextPosition(supabase, report.client_id);
+      const { error } = await supabase.from("report_items").insert({ ...mine, ...parsed.data, position, source: "manual" });
+      if (error) {
+        console.error("[internal/reports] add item failed:", error);
+        return back("error", "server");
+      }
+      return back("ok", inPeriod(parsed.data.item_date) ? "item_added" : "item_added_outside");
+    }
+  } else if (intent === "update_item" && itemId.success) {
+    const parsed = parseItemForm(form);
+    if (!parsed.success) return back("error", "item_invalid");
+    const { data, error } = await supabase
+      .from("report_items")
+      .update(parsed.data)
+      .eq("id", itemId.data)
+      .match(mine)
+      .select("id");
+    if (error || !data?.length) {
+      console.error("[internal/reports] update item failed:", error);
+      return back("error", error ? "server" : "invalid");
+    }
+    return back("ok", inPeriod(parsed.data.item_date) ? "item_saved" : "item_saved_outside");
+  } else if ((intent === "exclude_item" || intent === "restore_item") && itemId.success) {
+    const { data, error } = await supabase
+      .from("report_items")
+      .update({ included: intent === "restore_item" })
+      .eq("id", itemId.data)
+      .match(mine)
+      .select("id");
+    if (error || !data?.length) return back("error", error ? "server" : "invalid");
+    return back("ok", intent === "exclude_item" ? "item_excluded" : "item_restored");
+  } else if (intent === "delete_item" && itemId.success) {
+    const { data, error } = await supabase.from("report_items").delete().eq("id", itemId.data).match(mine).select("id");
+    if (error || !data?.length) return back("error", error ? "server" : "invalid");
+    return back("ok", "item_deleted");
+  } else if (intent === "rename_section") {
+    const from = String(form.get("old_section") ?? "");
+    const to = String(form.get("new_section") ?? "").trim();
+    if (!from || !to || to.length > 120) return back("error", "section_invalid");
+    const { error } = await supabase
+      .from("report_items")
+      .update({ section: to })
+      .match({ ...mine, section: from })
+      .gte("item_date", report.period_start)
+      .lte("item_date", report.period_end);
+    if (error) {
+      console.error("[internal/reports] rename section failed:", error);
+      return back("error", "server");
+    }
+    return back("ok", "section_renamed");
+  } else if (intent === "parse_text") {
+    const text = String(form.get("text") ?? "").replace(/\r\n/g, "\n");
+    const itemDate = String(form.get("item_date") ?? "");
+    if (text.trim() === "") formError = "Pegá el texto del reporte para analizarlo.";
+    else if (text.length > MAX_PASTE_CHARS) formError = `El texto es demasiado largo (máximo ${MAX_PASTE_CHARS} caracteres).`;
+    else if (!isValidDay(itemDate)) formError = "La fecha de las novedades no es válida.";
+    else {
+      const result = parseReportText(text);
+      if (result.items.length === 0) formError = "No encontramos novedades en ese texto. Cada una necesita un título que termine en dos puntos (:).";
+      else if (result.items.length > MAX_IMPORT_ITEMS) formError = `El texto tiene más de ${MAX_IMPORT_ITEMS} novedades: importalo en partes.`;
+      else {
+        preview = {
+          rows: result.items.map((i) => ({ section: i.section ?? "", title: i.title, body: i.body, include: true })),
+          itemDate,
+          ignored: result.ignored,
+          text,
+        };
+      }
+    }
+    if (!preview) preview = { rows: [], itemDate: isValidDay(itemDate) ? itemDate : defaultItemDate, ignored: [], text };
+  } else if (intent === "import_parsed") {
+    const rows = previewRowsFromForm(form);
+    const itemDate = String(form.get("item_date") ?? "");
+    const parsed = isValidDay(itemDate) ? parseImportRows(rows, itemDate) : { success: false as const, error: "La fecha de las novedades no es válida." };
+    if (!parsed.success) {
+      formError = parsed.error;
+      preview = { rows, itemDate: isValidDay(itemDate) ? itemDate : defaultItemDate, ignored: [], text: "" };
+    } else {
+      const start = await nextPosition(supabase, report.client_id);
+      const { error } = await supabase
+        .from("report_items")
+        .insert(parsed.items.map((item, n) => ({ ...mine, ...item, position: start + n, source: "paste" })));
+      if (error) {
+        console.error("[internal/reports] import failed:", error);
+        return back("error", "server");
+      }
+      return back("ok", inPeriod(itemDate) ? "imported" : "imported_outside");
+    }
+  } else if (intent === "delete_report") {
+    if (me.role !== "super_admin") return back("error", "forbidden");
+    const { data, error } = await supabase.from("reports").delete().eq("id", id).select("id");
+    if (error) {
+      console.error("[internal/reports] delete failed:", error);
+      return back("error", "server");
+    }
+    if (!data?.length) return back("error", "forbidden");
+    return Astro.redirect("/internal/reports?ok=deleted");
+  } else {
+    return back("error", "invalid");
+  }
+}
+
+const [{ items, failed: loadFailed }, outside, sections, logos] = await Promise.all([
+  loadPeriodItems(supabase, report.client_id, report.period_start, report.period_end),
+  countOutsidePeriod(supabase, report.client_id, report.period_start, report.period_end),
+  sectionNames(supabase, report.client_id),
+  signedLogoUrls(supabase, [client.logo_path]),
+]);
+const included = items.filter((i) => i.included);
+const excluded = items.filter((i) => !i.included);
+const groups = groupBySection(included);
+const logoUrl = client.logo_path ? (logos.get(client.logo_path) ?? null) : null;
+const accent = client.brand_color && /^#[0-9a-f]{6}$/i.test(client.brand_color) ? client.brand_color : DEFAULT_BRAND_COLOR;
+const label = periodLabel(report.period_start, report.period_end);
+const values: ReportFormValues = reportValues ?? { ...report, client_id: report.client_id };
+const presets = PRESETS.map((p) => ({ ...p, range: presetRange(p.value, today) }));
+
+const okMessages: Record<string, string> = {
+  created: "Reporte creado. Agregá ítems o pegá un texto.",
+  saved: "Reporte guardado.",
+  item_added: "Ítem agregado.",
+  item_added_outside: "Ítem agregado, pero su fecha cae fuera del período de este reporte: no se ve acá.",
+  item_saved: "Ítem guardado.",
+  item_saved_outside: "Ítem guardado, pero su fecha quedó fuera del período de este reporte: ya no se ve acá.",
+  item_excluded: "Ítem quitado del reporte. Lo encontrás en «Quitados del reporte».",
+  item_restored: "Ítem incluido de nuevo en el reporte.",
+  item_deleted: "Ítem eliminado.",
+  section_renamed: "Sección renombrada.",
+  imported: "Ítems importados al reporte.",
+  imported_outside: "Ítems importados, pero su fecha cae fuera del período de este reporte: no se ven acá.",
+};
+const errorMessages: Record<string, string> = {
+  invalid: "La solicitud no es válida.",
+  item_invalid: "No se pudo guardar el ítem: revisá que tenga título y una fecha válida.",
+  section_invalid: "El nombre de la sección no puede estar vacío.",
+  forbidden: "Solo un super admin puede eliminar reportes.",
+  server: "Ocurrió un error. Intentá de nuevo.",
+};
+const ok = okMessages[Astro.url.searchParams.get("ok") ?? ""];
+const flashError = errorMessages[Astro.url.searchParams.get("error") ?? ""];
+const addDefaults = addValues ?? { section: "", title: "", body: "", item_date: defaultItemDate };
+---
+
+<InternalLayout title={report.title} toast={flashToasts(ok, flashError)}>
+  <div class="flex flex-col gap-6">
+    <div class="print:hidden">
+      <a href="/internal/reports" class="text-muted-foreground hover:text-foreground mb-2 inline-flex items-center gap-1 text-sm">
+        <ArrowLeft class="size-4" /> Reportes
+      </a>
+      <div class="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 class="text-2xl font-semibold">{report.title}</h1>
+          <p class="text-muted-foreground">
+            <a href={`/internal/clients/${client.id}`} class="hover:underline">{client.name}</a>{" · "}{label}{" · "}{included.length} {included.length === 1 ? "novedad" : "novedades"}
+          </p>
+        </div>
+        <button type="button" class="btn" onclick="window.print()"><Printer /> Imprimir / guardar PDF</button>
+      </div>
+    </div>
+
+    {loadFailed && (
+      <div class="alert print:hidden" data-variant="destructive">
+        <TriangleAlert />
+        <section>No pudimos cargar los ítems. Recargá la página.</section>
+      </div>
+    )}
+    {formError && (
+      <div class="alert print:hidden" data-variant="destructive">
+        <TriangleAlert />
+        <section>{formError}</section>
+      </div>
+    )}
+
+    <!-- Period and wording -->
+    <form method="post" class="card print:hidden">
+      <input type="hidden" name="intent" value="update_report" />
+      <header>
+        <h2>Período</h2>
+        <p>El reporte muestra las novedades del cliente con fecha dentro de este período. Cambiarlo cambia lo que aparece.</p>
+      </header>
+      <section class="flex flex-col gap-4">
+        <PeriodPicker start={values.period_start} end={values.period_end} presets={presets} />
+        <details open={Boolean(reportValues)}>
+          <summary class="cursor-pointer text-sm font-medium">Título y textos del reporte</summary>
+          <div class="mt-4 flex flex-col gap-4">
+            <div class="field">
+              <label for="r-title" class="label">Título</label>
+              <input id="r-title" class="input" name="title" maxlength="150" value={values.title} />
+            </div>
+            <div class="field">
+              <label for="r-greeting" class="label">Saludo</label>
+              <input id="r-greeting" class="input" name="greeting" maxlength="300" value={values.greeting} />
+            </div>
+            <div class="field">
+              <label for="r-intro" class="label">Introducción (opcional)</label>
+              <textarea id="r-intro" class="textarea" name="intro" rows="2" maxlength="2000">{values.intro}</textarea>
+            </div>
+            <div class="field">
+              <label for="r-closing" class="label">Cierre</label>
+              <textarea id="r-closing" class="textarea" name="closing" rows="2" maxlength="1000">{values.closing}</textarea>
+            </div>
+          </div>
+        </details>
+      </section>
+      <footer class="flex justify-end"><button type="submit" class="btn"><Save /> Guardar período y textos</button></footer>
+    </form>
+
+    <datalist id="section-names">{sections.map((s) => <option value={s} />)}</datalist>
+
+    <!-- Add one item by hand -->
+    <details class="card gap-0 print:hidden" open={Boolean(addValues)}>
+      <summary class="flex cursor-pointer items-center gap-2 px-6 font-medium"><Plus class="size-4" /> Agregar una novedad</summary>
+      <form method="post" class="mt-4 flex flex-col gap-4 px-6">
+        <input type="hidden" name="intent" value="add_item" />
+        <div class="grid gap-4 sm:grid-cols-2">
+          <div class="field">
+            <label for="a-section" class="label">Sección (opcional)</label>
+            <input id="a-section" class="input" name="section" list="section-names" maxlength="120" placeholder="Por ejemplo: Área Prestaciones" value={addDefaults.section} />
+          </div>
+          <div class="field">
+            <label for="a-date" class="label">Fecha</label>
+            <input id="a-date" class="input" type="date" name="item_date" required value={addDefaults.item_date} />
+          </div>
+        </div>
+        <div class="field">
+          <label for="a-title" class="label">Título</label>
+          <input id="a-title" class="input" name="title" required maxlength="200" value={addDefaults.title} />
+        </div>
+        <div class="field">
+          <label for="a-body" class="label">Descripción</label>
+          <textarea id="a-body" class="textarea" name="body" rows="3" maxlength="4000">{addDefaults.body}</textarea>
+        </div>
+        <div class="flex justify-end"><button type="submit" class="btn"><Plus /> Agregar</button></div>
+      </form>
+    </details>
+
+    <!-- Paste text -->
+    <details class="card gap-0 print:hidden" open={Boolean(preview)}>
+      <summary class="flex cursor-pointer items-center gap-2 px-6 font-medium"><ClipboardPaste class="size-4" /> Pegar un texto (por ejemplo un mail ya enviado)</summary>
+      <div class="mt-4 flex flex-col gap-4 px-6">
+        {!preview || preview.rows.length === 0 ? (
+          <form method="post" class="flex flex-col gap-4">
+            <input type="hidden" name="intent" value="parse_text" />
+            <p class="text-muted-foreground text-sm">
+              Una línea en MAYÚSCULAS (o que empiece con "Área") es una <strong>sección</strong>; una línea corta que termina en dos puntos es el
+              <strong>título</strong> de una novedad, y lo que sigue es su descripción. Antes de importar vas a ver cómo se interpretó y podés corregirlo.
+            </p>
+            <div class="field">
+              <label for="p-text" class="label">Texto</label>
+              <textarea id="p-text" class="textarea font-mono text-sm" name="text" rows="10" maxlength={MAX_PASTE_CHARS} placeholder={"ÁREA PRESTACIONES\nLiquidaciones – Fecha de cierre:\nSe modificó el ABM de liquidación…"}>{preview?.text ?? ""}</textarea>
+            </div>
+            <div class="flex flex-wrap items-end justify-between gap-3">
+              <div class="field">
+                <label for="p-date" class="label">Fecha de las novedades</label>
+                <input id="p-date" class="input" type="date" name="item_date" required value={preview?.itemDate ?? defaultItemDate} />
+              </div>
+              <button type="submit" class="btn" data-variant="outline">Analizar texto</button>
+            </div>
+          </form>
+        ) : (
+          <form method="post" class="flex flex-col gap-4">
+            <input type="hidden" name="intent" value="import_parsed" />
+            <div class="alert">
+              <ClipboardPaste />
+              <section>
+                <p>
+                  Encontramos <strong>{preview.rows.length}</strong> {preview.rows.length === 1 ? "novedad" : "novedades"}. Corregí lo que haga falta, destildá lo que no quieras
+                  importar y confirmá.
+                  {preview.ignored.length > 0 && <span class="text-muted-foreground"> Ignoramos {preview.ignored.length} {preview.ignored.length === 1 ? "línea" : "líneas"} de saludo o cierre.</span>}
+                </p>
+              </section>
+            </div>
+            <div class="field max-w-xs">
+              <label for="i-date" class="label">Fecha de las novedades</label>
+              <input id="i-date" class="input" type="date" name="item_date" required value={preview.itemDate} />
+            </div>
+            <ol class="flex flex-col gap-3">
+              {preview.rows.map((row, n) => (
+                <li class="rounded-lg border p-3">
+                  <div class="flex items-start gap-3">
+                    <input type="checkbox" class="input mt-2" name="p_include" value={n} checked={row.include} aria-label={`Importar el ítem ${n + 1}`} />
+                    <div class="grid min-w-0 grow gap-2">
+                      <div class="grid gap-2 sm:grid-cols-2">
+                        <input class="input" name="p_section" list="section-names" maxlength="120" value={row.section} placeholder="Sección" aria-label="Sección" />
+                        <input class="input font-medium" name="p_title" maxlength="200" value={row.title} placeholder="Título" aria-label="Título" />
+                      </div>
+                      <textarea class="textarea" name="p_body" rows="2" maxlength="4000" aria-label="Descripción">{row.body}</textarea>
+                    </div>
+                  </div>
+                </li>
+              ))}
+            </ol>
+            <div class="flex flex-wrap justify-end gap-2">
+              <a href={here} class="btn" data-variant="outline">Cancelar</a>
+              <button type="submit" class="btn"><Save /> Importar las marcadas</button>
+            </div>
+          </form>
+        )}
+      </div>
+    </details>
+
+    {outside > 0 && (
+      <p class="text-muted-foreground text-sm print:hidden">
+        Este cliente tiene {outside} {outside === 1 ? "novedad más" : "novedades más"} con fecha fuera de este período. Cambiá el período para verlas.
+      </p>
+    )}
+
+    <!-- THE REPORT: this sheet is what the client receives -->
+    <article class="report-paper mx-auto w-full max-w-3xl rounded-xl border p-8 shadow-sm" style={`--paper-accent: ${accent}`}>
+      <div class="flex items-center justify-between gap-4">
+        {logoUrl ? (
+          <img src={logoUrl} alt={client.name} class="max-h-14 w-auto max-w-[220px] object-contain" />
+        ) : (
+          <span class="text-lg font-semibold">{client.name}</span>
+        )}
+        <img src="/logos/logo-devias.svg" alt="Devias" class="h-8 w-auto" />
+      </div>
+      <div class="paper-rule mt-4 h-1 rounded"></div>
+
+      <h2 class="mt-6 text-2xl font-bold leading-tight">{report.title}</h2>
+      <p class="paper-muted">{label}</p>
+
+      {report.greeting && <p class="mt-6">{report.greeting}</p>}
+      {report.intro && <p class="mt-3 whitespace-pre-line">{report.intro}</p>}
+
+      {groups.length === 0 ? (
+        <div class="paper-muted mt-8 rounded-lg border border-dashed p-8 text-center text-sm print:hidden">
+          No hay novedades en este período. Agregá una, pegá un texto o cambiá el período.
+        </div>
+      ) : (
+        groups.map((group) => (
+          <section class="mt-8">
+            <div class="paper-section-title flex items-center justify-between gap-3 border-b pb-1" style="border-color: color-mix(in srgb, var(--paper-accent) 35%, white)">
+              <h3 class="paper-section text-sm font-bold tracking-wide uppercase">{group.label}</h3>
+              {group.name !== null && (
+                <details class="print:hidden relative">
+                  <summary class="paper-muted cursor-pointer text-xs">Renombrar</summary>
+                  <form method="post" class="absolute right-0 z-10 mt-1 flex w-72 items-center gap-2 rounded-lg border bg-white p-2 shadow-lg">
+                    <input type="hidden" name="intent" value="rename_section" />
+                    <input type="hidden" name="old_section" value={group.name} />
+                    <input class="input grow" name="new_section" maxlength="120" required value={group.name} aria-label="Nuevo nombre de la sección" />
+                    <button type="submit" class="btn" data-size="sm">Guardar</button>
+                  </form>
+                </details>
+              )}
+            </div>
+            <div class="mt-4 flex flex-col gap-5">
+              {group.items.map((item) => (
+                <div class="paper-item">
+                  <div class="flex items-baseline justify-between gap-3">
+                    <h4 class="font-semibold">{item.title}</h4>
+                    <span class="paper-muted shrink-0 text-xs print:hidden">{shortDay(item.item_date)}</span>
+                  </div>
+                  {item.body && <p class="mt-1 whitespace-pre-line">{item.body}</p>}
+
+                  <details class="print:hidden mt-2">
+                    <summary class="paper-muted inline-flex cursor-pointer items-center gap-1 text-xs"><Pencil class="size-3" /> Editar</summary>
+                    <form method="post" class="mt-2 flex flex-col gap-3 rounded-lg border bg-[#f6f8fc] p-3">
+                      <input type="hidden" name="item_id" value={item.id} />
+                      <div class="grid gap-3 sm:grid-cols-2">
+                        <input class="input" name="section" list="section-names" maxlength="120" value={item.section ?? ""} placeholder="Sección" aria-label="Sección" />
+                        <input class="input" type="date" name="item_date" required value={item.item_date} aria-label="Fecha" />
+                      </div>
+                      <input class="input font-medium" name="title" required maxlength="200" value={item.title} aria-label="Título" />
+                      <textarea class="textarea" name="body" rows="3" maxlength="4000" aria-label="Descripción">{item.body}</textarea>
+                      {/* "Guardar" goes first in the DOM: pressing Enter in a field triggers the first
+                          submit button, and that must never be "Quitar" or "Eliminar". flex-row-reverse
+                          keeps it on the right visually. */}
+                      <div class="flex flex-row-reverse flex-wrap items-center justify-between gap-2">
+                        <button type="submit" name="intent" value="update_item" class="btn" data-size="sm"><Save /> Guardar</button>
+                        <div class="flex gap-2">
+                          <button type="submit" name="intent" value="exclude_item" formnovalidate class="btn" data-variant="outline" data-size="sm"><EyeOff /> Quitar del reporte</button>
+                          <button type="submit" name="intent" value="delete_item" formnovalidate class="btn" data-variant="ghost" data-size="sm" onclick="return confirm('¿Eliminar esta novedad definitivamente?')"><Trash2 /> Eliminar</button>
+                        </div>
+                      </div>
+                    </form>
+                  </details>
+                </div>
+              ))}
+            </div>
+          </section>
+        ))
+      )}
+
+      {report.closing && <p class="mt-10 whitespace-pre-line">{report.closing}</p>}
+    </article>
+
+    {excluded.length > 0 && (
+      <div class="card print:hidden">
+        <header>
+          <h2>Quitados del reporte ({excluded.length})</h2>
+          <p>No salen en el reporte, pero se conservan. Podés volver a incluirlos o eliminarlos.</p>
+        </header>
+        <section>
+          <ul class="flex flex-col divide-y rounded-lg border">
+            {excluded.map((item) => (
+              <li class="flex flex-wrap items-center justify-between gap-2 p-3">
+                <div class="min-w-0">
+                  <p class="truncate font-medium">{item.title}</p>
+                  <p class="text-muted-foreground text-xs">{item.section ?? "Sin sección"} · {shortDay(item.item_date)}</p>
+                </div>
+                <form method="post" class="flex gap-2">
+                  <input type="hidden" name="item_id" value={item.id} />
+                  <button type="submit" name="intent" value="restore_item" class="btn" data-variant="outline" data-size="sm"><RotateCcw /> Incluir de nuevo</button>
+                  <button type="submit" name="intent" value="delete_item" class="btn" data-variant="ghost" data-size="sm" onclick="return confirm('¿Eliminar esta novedad definitivamente?')"><Trash2 /> Eliminar</button>
+                </form>
+              </li>
+            ))}
+          </ul>
+        </section>
+      </div>
+    )}
+
+    <p class="text-muted-foreground text-center text-xs print:hidden">
+      Para guardar el PDF: «Imprimir / guardar PDF», elegí «Guardar como PDF» y activá «Gráficos de fondo». Creado el {formatDate(report.created_at)}.
+    </p>
+
+    {me.role === "super_admin" && (
+      <div class="card print:hidden" data-variant="destructive">
+        <header>
+          <h2>Eliminar reporte</h2>
+          <p>Borra el reporte, no sus novedades: siguen en el cliente y podés armar otro reporte con ellas.</p>
+        </header>
+        <footer>
+          <form method="post" onsubmit="return confirm('¿Eliminar este reporte? Las novedades del cliente se conservan.')">
+            <input type="hidden" name="intent" value="delete_report" />
+            <button type="submit" class="btn" data-variant="destructive"><Trash2 /> Eliminar reporte</button>
+          </form>
+        </footer>
+      </div>
+    )}
+  </div>
+  <KeepScroll />
+</InternalLayout>

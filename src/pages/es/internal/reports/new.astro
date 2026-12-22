@@ -1,0 +1,118 @@
+---
+// Create a report: pick the client and the period. Items come afterwards, in the
+// editor. Posts to itself; on success goes to the editor, on a validation error
+// re-renders with what the user typed. `?client=<id>` preselects the client.
+import { ArrowLeft, Save, TriangleAlert } from "@lucide/astro";
+import InternalLayout from "../../../../layouts/InternalLayout.astro";
+import PeriodPicker from "../../../../components/Internal/PeriodPicker.astro";
+import { firstIssue, uuidSchema } from "../../../../lib/internal/clients";
+import { PRESETS, presetRange, todayAR } from "../../../../lib/internal/reports/dates";
+import {
+  DEFAULT_CLOSING,
+  DEFAULT_GREETING,
+  parseReportForm,
+  reportFormValues,
+  type ReportFormValues,
+} from "../../../../lib/internal/reports/reports";
+
+export const prerender = false;
+
+const supabase = Astro.locals.supabase;
+const { data: clients } = await supabase.from("clients").select("id, name").is("archived_at", null).order("name");
+
+// Default: last month, the usual monthly report.
+const [from, to] = presetRange("last_month", todayAR());
+let values: ReportFormValues = {
+  client_id: "",
+  title: "",
+  period_start: from,
+  period_end: to,
+  greeting: DEFAULT_GREETING,
+  intro: "",
+  closing: DEFAULT_CLOSING,
+};
+const preselected = uuidSchema.safeParse(Astro.url.searchParams.get("client"));
+if (preselected.success && clients?.some((c) => c.id === preselected.data)) values.client_id = preselected.data;
+let error: string | undefined;
+
+if (Astro.request.method === "POST") {
+  const form = await Astro.request.formData();
+  values = reportFormValues(form);
+  const parsed = parseReportForm(form);
+  if (!parsed.success) {
+    error = firstIssue(parsed.error);
+  } else {
+    const { data, error: dbError } = await supabase.from("reports").insert(parsed.data).select("id").single();
+    if (data) return Astro.redirect(`/internal/reports/${data.id}?ok=created`);
+    console.error("[internal/reports] create failed:", dbError);
+    error = "No pudimos crear el reporte. Intentá de nuevo.";
+  }
+}
+
+const presets = PRESETS.map((p) => ({ ...p, range: presetRange(p.value, todayAR()) }));
+---
+
+<InternalLayout title="Nuevo reporte">
+  <div class="flex flex-col gap-6">
+    <div>
+      <a href="/internal/reports" class="text-muted-foreground hover:text-foreground mb-2 inline-flex items-center gap-1 text-sm">
+        <ArrowLeft class="size-4" /> Reportes
+      </a>
+      <h1 class="text-2xl font-semibold">Nuevo reporte</h1>
+      <p class="text-muted-foreground">Elegí el cliente y el período. En el siguiente paso cargás o pegás las novedades.</p>
+    </div>
+
+    {error && (
+      <div class="alert" data-variant="destructive">
+        <TriangleAlert />
+        <section>{error}</section>
+      </div>
+    )}
+
+    <form method="post" class="flex flex-col gap-6">
+      <div class="card">
+        <header><h2>Cliente y período</h2></header>
+        <section class="flex flex-col gap-4">
+          <div class="field">
+            <label for="r-client" class="label">Cliente</label>
+            <select id="r-client" name="client_id" class="select w-full" required>
+              <option value="" disabled selected={values.client_id === ""}>Elegí un cliente…</option>
+              {(clients ?? []).map((c) => <option value={c.id} selected={values.client_id === c.id}>{c.name}</option>)}
+            </select>
+          </div>
+          <PeriodPicker start={values.period_start} end={values.period_end} presets={presets} />
+        </section>
+      </div>
+
+      <div class="card">
+        <header>
+          <h2>Textos</h2>
+          <p>Lo que rodea a las novedades. Si dejás el título vacío se arma según el período (por ejemplo "Reporte mensual").</p>
+        </header>
+        <section class="flex flex-col gap-4">
+          <div class="field">
+            <label for="r-title" class="label">Título</label>
+            <input id="r-title" class="input" name="title" maxlength="150" value={values.title} placeholder="Reporte mensual" />
+          </div>
+          <div class="field">
+            <label for="r-greeting" class="label">Saludo</label>
+            <input id="r-greeting" class="input" name="greeting" maxlength="300" value={values.greeting} />
+          </div>
+          <div class="field">
+            <label for="r-intro" class="label">Introducción (opcional)</label>
+            <textarea id="r-intro" class="textarea" name="intro" rows="2" maxlength="2000">{values.intro}</textarea>
+          </div>
+          <div class="field">
+            <label for="r-closing" class="label">Cierre</label>
+            <textarea id="r-closing" class="textarea" name="closing" rows="2" maxlength="1000">{values.closing}</textarea>
+          </div>
+        </section>
+      </div>
+
+      <div class="pointer-events-none sticky bottom-4 z-10 flex justify-end gap-2">
+        <a href="/internal/reports" class="btn pointer-events-auto shadow-lg" data-variant="outline">Cancelar</a>
+        <button type="submit" class="btn pointer-events-auto shadow-lg"><Save /> Crear reporte</button>
+      </div>
+    </form>
+  </div>
+</InternalLayout>
