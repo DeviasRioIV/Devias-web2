@@ -195,35 +195,12 @@ const history = events ?? [];
       )}
     </div>
 
-    {renewal.custom_fields.length > 0 && (
-      <div class="card">
-        <header>
-          <h2>Datos adicionales</h2>
-        </header>
-        <section>
-          <dl class="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-[minmax(8rem,14rem)_1fr]">
-            {renewal.custom_fields.map((f) => (
-              <>
-                <dt class="text-muted-foreground">{f.label}</dt>
-                <dd class="font-medium break-words">{/^https?:\/\//i.test(f.value) ? <a href={f.value} target="_blank" rel="noopener noreferrer" class="underline">{f.value}</a> : f.value}</dd>
-              </>
-            ))}
-          </dl>
-        </section>
-      </div>
-    )}
-
-    <form method="post" class="card">
+    <form method="post" class="flex flex-col gap-6">
       <input type="hidden" name="intent" value="update" />
-      <header>
-        <h2>Datos</h2>
-      </header>
-      <section>
-        <RenewalFields values={formValues ?? renewalToFormValues(renewal)} clients={clientOptions} />
-      </section>
-      <footer class="flex justify-end">
+      <RenewalFields values={formValues ?? renewalToFormValues(renewal)} clients={clientOptions} />
+      <div class="bg-card sticky bottom-4 z-10 flex justify-end gap-2 rounded-lg border p-3 shadow-md">
         <button type="submit" class="btn"><Save /> Guardar cambios</button>
-      </footer>
+      </div>
     </form>
 
     <div class="card">

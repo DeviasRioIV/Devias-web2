@@ -56,14 +56,12 @@ if (Astro.request.method === "POST") {
       </div>
     )}
 
-    <form method="post" class="card">
-      <section>
-        <RenewalFields values={values} clients={clients ?? []} autofill />
-      </section>
-      <footer class="flex justify-end gap-2">
+    <form method="post" class="flex flex-col gap-6">
+      <RenewalFields values={values} clients={clients ?? []} autofill />
+      <div class="bg-card sticky bottom-4 z-10 flex justify-end gap-2 rounded-lg border p-3 shadow-md">
         <a href="/internal/renewals" class="btn" data-variant="outline">Cancelar</a>
         <button type="submit" class="btn"><Save /> Crear vencimiento</button>
-      </footer>
+      </div>
     </form>
   </div>
 </InternalLayout>
