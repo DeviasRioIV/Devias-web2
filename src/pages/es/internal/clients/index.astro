@@ -1,0 +1,135 @@
+---
+// Client list: search, archived filter, and a link to each client's page.
+import { Archive, Building2, FileText, Mail, Plus, Search, TriangleAlert } from "@lucide/astro";
+import InternalLayout from "../../../../layouts/InternalLayout.astro";
+import { DEFAULT_BRAND_COLOR, formatDate } from "../../../../lib/internal/clients";
+import { signedLogoUrls } from "../../../../lib/internal/clientLogo";
+
+export const prerender = false;
+
+const q = (Astro.url.searchParams.get("q") ?? "").trim();
+const showArchived = Astro.url.searchParams.get("archived") === "1";
+
+const { data, error: loadError } = await Astro.locals.supabase
+  .from("clients")
+  .select("id, name, legal_name, tax_id, brand_color, logo_path, archived_at, created_at, client_contacts(receives_reports)")
+  .order("name");
+
+const needle = q.toLowerCase();
+const all = data ?? [];
+const logoUrls = await signedLogoUrls(Astro.locals.supabase, all.map((c) => c.logo_path));
+const archivedCount = all.filter((c) => c.archived_at).length;
+const clients = all
+  .filter((c) => showArchived || !c.archived_at)
+  .filter(
+    (c) =>
+      !needle ||
+      [c.name, c.legal_name, c.tax_id].some((v) => v?.toLowerCase().includes(needle)),
+  );
+
+const okMessages: Record<string, string> = { deleted: "Cliente eliminado." };
+const errorMessages: Record<string, string> = { not_found: "No encontramos ese cliente." };
+const ok = okMessages[Astro.url.searchParams.get("ok") ?? ""];
+const error = errorMessages[Astro.url.searchParams.get("error") ?? ""];
+---
+
+<InternalLayout title="Clientes">
+  <div class="flex flex-col gap-6">
+    <div class="flex flex-wrap items-start justify-between gap-3">
+      <div>
+        <h1 class="text-2xl font-semibold">Clientes</h1>
+        <p class="text-muted-foreground">A quiénes les hacemos reportes y les controlamos vencimientos.</p>
+      </div>
+      <a href="/internal/clients/new" class="btn"><Plus /> Nuevo cliente</a>
+    </div>
+
+    {ok && <div class="alert"><section>{ok}</section></div>}
+    {(error || loadError) && (
+      <div class="alert" data-variant="destructive">
+        <TriangleAlert />
+        <section>{error ?? "No pudimos cargar los clientes. Intentá de nuevo."}</section>
+      </div>
+    )}
+
+    <div class="card">
+      <header>
+        <form method="get" class="flex flex-col gap-3 sm:flex-row sm:items-center">
+          <div class="relative grow">
+            <Search class="text-muted-foreground pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2" />
+            <input class="input pl-9" type="search" name="q" value={q} placeholder="Buscar por nombre, razón social o CUIT" aria-label="Buscar clientes" />
+          </div>
+          <label class="label gap-2 font-normal whitespace-nowrap">
+            <input type="checkbox" class="input" name="archived" value="1" checked={showArchived} onchange="this.form.requestSubmit()" />
+            Mostrar archivados{archivedCount > 0 ? ` (${archivedCount})` : ""}
+          </label>
+          <button type="submit" class="btn" data-variant="outline">Buscar</button>
+        </form>
+      </header>
+
+      <section>
+        {clients.length === 0 ? (
+          <div class="text-muted-foreground flex flex-col items-center gap-2 py-10 text-center">
+            <Building2 class="size-8" />
+            {all.length === 0 ? (
+              <>
+                <p>Todavía no hay clientes cargados.</p>
+                <a href="/internal/clients/new" class="btn" data-size="sm"><Plus /> Crear el primero</a>
+              </>
+            ) : (
+              <p>Ningún cliente coincide con la búsqueda.</p>
+            )}
+          </div>
+        ) : (
+          <div class="table-container">
+            <table class="table">
+              <thead>
+                <tr>
+                  <th>Cliente</th>
+                  <th>CUIT</th>
+                  <th>Contactos</th>
+                  <th>Alta</th>
+                </tr>
+              </thead>
+              <tbody>
+                {clients.map((c) => {
+                  const contacts = c.client_contacts ?? [];
+                  const recipients = contacts.filter((x) => x.receives_reports).length;
+                  return (
+                    <tr class={c.archived_at ? "opacity-60" : undefined}>
+                      <td>
+                        <a href={`/internal/clients/${c.id}`} class="flex items-center gap-3 font-medium hover:underline">
+                          {c.logo_path && logoUrls.get(c.logo_path) ? (
+                            <img src={logoUrls.get(c.logo_path)} alt="" loading="lazy" class="size-8 shrink-0 rounded-md border bg-white object-contain p-0.5" />
+                          ) : (
+                            <span class="size-3 shrink-0 rounded-full border" style={`background:${c.brand_color ?? DEFAULT_BRAND_COLOR}`} aria-hidden="true"></span>
+                          )}
+                          <span class="min-w-0">
+                            <span class="block truncate">{c.name}</span>
+                            {c.legal_name && <span class="text-muted-foreground block truncate text-xs font-normal">{c.legal_name}</span>}
+                          </span>
+                          {c.archived_at && <span class="badge" data-variant="secondary"><Archive class="size-3" /> Archivado</span>}
+                        </a>
+                      </td>
+                      <td>{c.tax_id ?? <span class="text-muted-foreground">—</span>}</td>
+                      <td>
+                        <span class="inline-flex items-center gap-3 text-sm">
+                          <span>{contacts.length}</span>
+                          {recipients > 0 && (
+                            <span class="text-muted-foreground inline-flex items-center gap-1 text-xs" title="Reciben reportes">
+                              <Mail class="size-3" /> {recipients}
+                            </span>
+                          )}
+                        </span>
+                      </td>
+                      <td>{formatDate(c.created_at)}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+    </div>
+  </div>
+</InternalLayout>
