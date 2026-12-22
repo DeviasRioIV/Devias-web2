@@ -1,13 +1,17 @@
 -- Reports: what was worked on for a client, written up for them.
 --
--- Model (decided with the team):
+-- Model (decided with the team, after the example repo's "items" + "reports"):
 --   report_items  the *news*, kept per client with a date. They are written by
---                 hand, pasted from an old mail, or (later) imported from ClickUp.
+--                 hand, pasted from an old mail, or (later) imported from ClickUp,
+--                 and managed in their own screen (filter by client and period).
+--                 `visibility` says whether one goes into reports: 'included',
+--                 'excluded', or 'pending' (imported, still to be reviewed).
 --                 `source` / `source_id` are there so an import can be repeated
 --                 without duplicating (unique per client + source).
 --   reports       just a client + a period + the wording around it (greeting,
---                 closing). Its content is every included item of that client
---                 whose date falls inside the period, grouped by `section`.
+--                 closing). Its content is every *included* item of that client
+--                 whose date falls inside the period, grouped by `section`; the
+--                 report screen is where you pick which items go in.
 --
 -- So changing the period changes what appears, and fixing an item in the
 -- preview fixes the item itself. What a client actually *received* is frozen in
@@ -77,7 +81,7 @@ create table public.report_items (
   title       text not null,
   body        text not null default '',
   position    integer not null default 0,  -- order of entry: sections and items keep it
-  included    boolean not null default true, -- false = taken out of the report, kept for later
+  visibility  text not null default 'included', -- included | excluded | pending (to review)
   source      text not null default 'manual',
   source_id   text,                    -- id in the source system (ClickUp task, ...)
   source_url  text,
@@ -90,6 +94,7 @@ create table public.report_items (
     section is null or (btrim(section) <> '' and char_length(section) <= 120)
   ),
   constraint report_items_source_check check (source in ('manual', 'paste', 'clickup')),
+  constraint report_items_visibility_check check (visibility in ('included', 'excluded', 'pending')),
   constraint report_items_source_url_http check (
     source_url is null or source_url ~* '^https?://'
   )
@@ -98,6 +103,8 @@ create table public.report_items (
 -- Building a report = one client, one date range.
 create index report_items_client_date_idx on public.report_items (client_id, item_date);
 create index report_items_created_by_idx on public.report_items (created_by);
+-- The items screen lists newest first across clients.
+create index report_items_date_idx on public.report_items (item_date desc);
 -- Re-importing the same ClickUp task must update it, not duplicate it.
 create unique index report_items_source_uniq
   on public.report_items (client_id, source, source_id)
