@@ -1,0 +1,40 @@
+---
+// Contact inputs, used both to add a contact and to edit an existing one.
+// `uid` keeps the label/input ids unique when several forms share a page.
+import type { ClientContact } from "../../lib/internal/clients";
+
+interface Props {
+  uid: string;
+  contact?: Partial<ClientContact>;
+}
+const { uid, contact = {} } = Astro.props;
+---
+
+<div class="grid gap-3 sm:grid-cols-2">
+  <div class="field">
+    <label for={`${uid}-name`}>Nombre</label>
+    <input id={`${uid}-name`} class="input" name="name" required maxlength="120" value={contact.name ?? ""} />
+  </div>
+  <div class="field">
+    <label for={`${uid}-role`}>Cargo</label>
+    <input id={`${uid}-role`} class="input" name="role" maxlength="80" value={contact.role ?? ""} placeholder="CTO, Administración…" />
+  </div>
+  <div class="field">
+    <label for={`${uid}-email`}>Email</label>
+    <input id={`${uid}-email`} class="input" type="email" name="email" maxlength="254" value={contact.email ?? ""} />
+  </div>
+  <div class="field">
+    <label for={`${uid}-phone`}>Teléfono</label>
+    <input id={`${uid}-phone`} class="input" type="tel" name="phone" maxlength="40" value={contact.phone ?? ""} />
+  </div>
+  <div class="flex flex-wrap gap-x-6 gap-y-2 sm:col-span-2">
+    <label class="label gap-2 font-normal">
+      <input type="checkbox" class="input" name="receives_reports" checked={contact.receives_reports ?? false} />
+      Recibe reportes
+    </label>
+    <label class="label gap-2 font-normal">
+      <input type="checkbox" class="input" name="receives_renewal_alerts" checked={contact.receives_renewal_alerts ?? false} />
+      Recibe avisos de vencimientos
+    </label>
+  </div>
+</div>

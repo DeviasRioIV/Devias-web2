@@ -1,0 +1,84 @@
+---
+// Picker for "who receives the alerts": panel members as checkboxes plus a list
+// of free email addresses. Used for a renewal's own recipients and for the
+// general list. Rows travel as repeated fields (rcpt_member / rcpt_email).
+import { Plus, X } from "@lucide/astro";
+import { memberName, type Member, type RecipientsValue } from "../../lib/internal/recipients";
+
+interface Props {
+  members: Member[];
+  value: RecipientsValue;
+}
+const { members, value } = Astro.props;
+const selected = new Set(value.members);
+---
+
+<div class="flex flex-col gap-5" data-recipients>
+  <div class="field">
+    <span class="text-sm font-medium">Miembros del panel</span>
+    {members.length === 0 ? (
+      <p class="text-muted-foreground text-sm">No pudimos cargar los miembros del panel.</p>
+    ) : (
+      <ul class="grid gap-2 sm:grid-cols-2">
+        {members.map((m) => (
+          <li>
+            <label class="label hover:bg-accent/40 flex cursor-pointer items-center gap-3 rounded-lg border p-3 font-normal">
+              <input type="checkbox" class="input" name="rcpt_member" value={m.id} checked={selected.has(m.id)} />
+              <span class="min-w-0 grow">
+                <span class="block truncate font-medium">{memberName(m)}</span>
+                {m.full_name?.trim() && <span class="text-muted-foreground block truncate text-xs">{m.email}</span>}
+              </span>
+              <span class="badge" data-variant="secondary">{m.role === "super_admin" ? "Super admin" : "Admin"}</span>
+            </label>
+          </li>
+        ))}
+      </ul>
+    )}
+  </div>
+
+  <div class="field">
+    <span class="text-sm font-medium">Emails sin usuario en el panel</span>
+    <p class="text-muted-foreground -mt-1 text-xs">Para personas que no entran al panel (por ejemplo, alguien del cliente). Reciben el aviso con el link para renovar.</p>
+    <div class="flex flex-col gap-2" data-rp-rows>
+      {value.emails.map((email) => (
+        <div class="flex items-center gap-2" data-rp-row>
+          <input class="input grow" type="email" name="rcpt_email" maxlength="254" value={email} placeholder="persona@empresa.com" aria-label="Email del destinatario" autocomplete="off" />
+          <button type="button" class="btn" data-variant="ghost" data-size="icon" data-rp-remove aria-label="Quitar email"><X /></button>
+        </div>
+      ))}
+    </div>
+    <div>
+      <button type="button" class="btn" data-variant="outline" data-size="sm" data-rp-add><Plus /> Agregar email</button>
+    </div>
+
+    <template data-rp-template>
+      <div class="flex items-center gap-2" data-rp-row>
+        <input class="input grow" type="email" name="rcpt_email" maxlength="254" placeholder="persona@empresa.com" aria-label="Email del destinatario" autocomplete="off" />
+        <button type="button" class="btn" data-variant="ghost" data-size="icon" data-rp-remove aria-label="Quitar email">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
+      </div>
+    </template>
+  </div>
+</div>
+
+<script>
+  document.querySelectorAll<HTMLElement>("[data-recipients]").forEach((box) => {
+    const rows = box.querySelector<HTMLElement>("[data-rp-rows]")!;
+    const template = box.querySelector<HTMLTemplateElement>("[data-rp-template]")!;
+    box.querySelector("[data-rp-add]")!.addEventListener("click", () => {
+      const row = template.content.firstElementChild!.cloneNode(true) as HTMLElement;
+      rows.append(row);
+      row.querySelector<HTMLInputElement>("input")!.focus();
+    });
+    box.addEventListener("click", (event) => {
+      const remove = (event.target as HTMLElement).closest("[data-rp-remove]");
+      if (!remove) return;
+      const row = remove.closest<HTMLElement>("[data-rp-row]")!;
+      // Keep keyboard focus nearby instead of losing it with the removed row.
+      const next = row.nextElementSibling ?? row.previousElementSibling;
+      row.remove();
+      (next?.querySelector<HTMLInputElement>("input") ?? box.querySelector<HTMLButtonElement>("[data-rp-add]"))?.focus();
+    });
+  });
+</script>

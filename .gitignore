@@ -23,3 +23,6 @@ pnpm-debug.log*
 
 # jetbrains setting folder
 .idea/
+# local overrides (e.g. keys for the local Supabase stack)
+.env.local
+.env.*.local

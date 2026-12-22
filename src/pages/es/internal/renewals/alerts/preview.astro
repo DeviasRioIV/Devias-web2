@@ -1,0 +1,32 @@
+---
+// Returns the alert email as a standalone HTML document, to be shown inside an
+// <iframe sandbox> on the Avisos page. Built with the current renewals (or
+// sample ones); never sent and never logged.
+import { renderDigestEmail } from "../../../../../lib/internal/alerts/emailTemplate";
+import { buildPreviewDigest } from "../../../../../lib/internal/alerts/preview";
+import { siteBaseUrl } from "../../../../../lib/internal/alerts/send";
+
+export const prerender = false;
+
+const profile = Astro.locals.profile!;
+const asExternal = Astro.url.searchParams.get("as") === "external";
+
+const { input } = await buildPreviewDigest(Astro.locals.supabase, {
+  recipientName: asExternal ? null : profile.full_name,
+  isMember: !asExternal,
+  baseUrl: siteBaseUrl(Astro.url),
+  test: false,
+});
+
+// Links in the mail open in a new tab instead of navigating the little frame.
+const html = renderDigestEmail(input).html.replace("<head>", '<head>\n  <base target="_blank">');
+
+return new Response(html, {
+  headers: {
+    "Content-Type": "text/html; charset=utf-8",
+    "Cache-Control": "private, no-store",
+    // Defence in depth: this is an email document, it never needs to run scripts.
+    "Content-Security-Policy": "default-src 'none'; img-src 'self' http: https: data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'",
+  },
+});
+---

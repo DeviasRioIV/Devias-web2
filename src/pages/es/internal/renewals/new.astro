@@ -1,0 +1,97 @@
+---
+// Create a renewal. Posts to itself; on success goes to its page, on a validation
+// error re-renders with what the user typed. `?client=<id>` preselects a client
+// (the link from the client's page).
+import { ArrowLeft, Save, TriangleAlert } from "@lucide/astro";
+import RenewalFields from "../../../../components/Internal/RenewalFields.astro";
+import InternalLayout from "../../../../layouts/InternalLayout.astro";
+import {
+  emptyRecipients,
+  loadMembers,
+  loadRecipients,
+  parseRecipients,
+  recipientLabels,
+  recipientsFromForm,
+  saveRecipients,
+} from "../../../../lib/internal/recipients";
+import {
+  firstIssue,
+  parseRenewalForm,
+  renewalFormValues,
+  uuidSchema,
+  type RenewalFormValues,
+} from "../../../../lib/internal/renewals";
+
+export const prerender = false;
+
+const supabase = Astro.locals.supabase;
+const [{ data: clients }, members, general] = await Promise.all([
+  supabase.from("clients").select("id, name, archived_at").is("archived_at", null).order("name"),
+  loadMembers(supabase),
+  loadRecipients(supabase, null),
+]);
+
+let values: Partial<RenewalFormValues> = {};
+let recipients = emptyRecipients();
+const preselected = uuidSchema.safeParse(Astro.url.searchParams.get("client"));
+if (preselected.success && clients?.some((c) => c.id === preselected.data)) values.client_id = preselected.data;
+let error: string | undefined;
+
+if (Astro.request.method === "POST") {
+  const form = await Astro.request.formData();
+  const parsed = parseRenewalForm(form);
+  const rawRecipients = recipientsFromForm(form);
+  const parsedRecipients = parseRecipients(rawRecipients);
+  values = renewalFormValues(form);
+  recipients = rawRecipients;
+
+  if (!parsed.success) {
+    error = firstIssue(parsed.error);
+  } else if (!parsedRecipients.success) {
+    error = firstIssue(parsedRecipients.error);
+  } else {
+    const { data, error: dbError } = await supabase.from("renewals").insert(parsed.data).select("id").single();
+    if (data) {
+      // The renewal exists now; if the recipients fail, say so on its page instead of losing it.
+      const saved = await saveRecipients(supabase, data.id, parsedRecipients.data);
+      return Astro.redirect(`/internal/renewals/${data.id}?ok=created${saved ? "" : "&error=recipients"}`);
+    }
+    console.error("[internal/renewals] create failed:", dbError);
+    error = "No pudimos crear el vencimiento. Intentá de nuevo.";
+  }
+}
+---
+
+<InternalLayout title="Nuevo vencimiento">
+  <div class="flex flex-col gap-6">
+    <div>
+      <a href="/internal/renewals" class="text-muted-foreground hover:text-foreground mb-2 inline-flex items-center gap-1 text-sm">
+        <ArrowLeft class="size-4" /> Vencimientos
+      </a>
+      <h1 class="text-2xl font-semibold">Nuevo vencimiento</h1>
+      <p class="text-muted-foreground">Al elegir la categoría se completa el período y el aviso habituales; podés cambiarlos.</p>
+    </div>
+
+    {error && (
+      <div class="alert" data-variant="destructive">
+        <TriangleAlert />
+        <section>{error}</section>
+      </div>
+    )}
+
+    <form method="post" class="flex flex-col gap-6">
+      <RenewalFields
+        values={values}
+        clients={clients ?? []}
+        autofill
+        members={members}
+        recipients={recipients}
+        generalNames={recipientLabels(general, members)}
+      />
+      <div class="pointer-events-none sticky bottom-4 z-10 flex justify-end gap-2">
+        <a href="/internal/renewals" class="btn pointer-events-auto shadow-lg" data-variant="outline">Cancelar</a>
+        <button type="submit" class="btn pointer-events-auto shadow-lg"><Save /> Crear vencimiento</button>
+      </div>
+    </form>
+  </div>
+</InternalLayout>

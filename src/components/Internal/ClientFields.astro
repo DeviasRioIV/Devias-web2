@@ -1,0 +1,49 @@
+---
+// Client fields, shared by "new client" and "edit client". The page decides
+// where the form posts and what the buttons say; this only draws the inputs.
+import { DEFAULT_BRAND_COLOR, type ClientFormValues } from "../../lib/internal/clients";
+
+interface Props {
+  values?: Partial<ClientFormValues>;
+}
+const { values = {} } = Astro.props;
+const hasColor = Boolean(values.brand_color);
+---
+
+<div class="grid gap-4 sm:grid-cols-2">
+  <div class="field sm:col-span-2">
+    <label for="client-name">Nombre</label>
+    <input id="client-name" class="input" name="name" required maxlength="120" value={values.name ?? ""} placeholder="Cómo lo llamamos en el equipo" />
+  </div>
+
+  <div class="field">
+    <label for="client-legal">Razón social</label>
+    <input id="client-legal" class="input" name="legal_name" maxlength="160" value={values.legal_name ?? ""} />
+  </div>
+
+  <div class="field">
+    <label for="client-tax">CUIT</label>
+    <input id="client-tax" class="input" name="tax_id" maxlength="32" value={values.tax_id ?? ""} placeholder="30-12345678-9" />
+  </div>
+
+  <div class="field sm:col-span-2">
+    <label for="client-web">Sitio web</label>
+    <input id="client-web" class="input" type="url" name="website" maxlength="200" value={values.website ?? ""} placeholder="https://" />
+  </div>
+
+  <div class="field sm:col-span-2">
+    <label for="client-color">Color de marca</label>
+    <div class="flex flex-wrap items-center gap-3">
+      <input id="client-color" type="color" name="brand_color" value={values.brand_color || DEFAULT_BRAND_COLOR} class="h-9 w-14 cursor-pointer rounded-md border bg-transparent p-1" />
+      <label class="label gap-2 font-normal">
+        <input type="checkbox" class="input" name="use_color" checked={hasColor} />
+        Usarlo en los reportes de este cliente
+      </label>
+    </div>
+  </div>
+
+  <div class="field sm:col-span-2">
+    <label for="client-notes">Notas internas</label>
+    <textarea id="client-notes" class="textarea" name="notes" rows="3" maxlength="2000">{values.notes ?? ""}</textarea>
+  </div>
+</div>

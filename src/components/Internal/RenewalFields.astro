@@ -1,0 +1,226 @@
+---
+// Renewal inputs, shared by "new" and "edit". Four cards (what it is, terms,
+// notes, extra data); the page wraps them in a single <form>.
+// With `autofill`, picking a category fills in that category's usual period and
+// notice days (editable afterwards). The extra-data block is a list of label/value
+// rows the user grows and shrinks; rows travel as parallel lists (cf_label[] / cf_value[]).
+import { Plus, X } from "@lucide/astro";
+import { CATEGORIES, CURRENCIES, UNITS, type RenewalFormValues } from "../../lib/internal/renewals";
+import type { Member, RecipientsValue } from "../../lib/internal/recipients";
+import RecipientsPicker from "./RecipientsPicker.astro";
+
+interface Props {
+  values?: Partial<RenewalFormValues>;
+  clients: { id: string; name: string; archived_at: string | null }[];
+  autofill?: boolean;
+  members: Member[];
+  recipients: RecipientsValue;
+  /** Names already on the general list (they get every renewal), shown as a note. */
+  generalNames: string[];
+}
+const { values = {}, clients, autofill = false, members, recipients, generalNames } = Astro.props;
+const defaults = Object.fromEntries(
+  CATEGORIES.map((c) => [c.value, { count: c.period_count, unit: c.period_unit, notice: c.notice_days }]),
+);
+const customFields = values.custom_fields ?? [];
+// Typical labels, offered as suggestions (any text is allowed).
+const labelSuggestions = ["Usuario", "Email de la cuenta", "N.º de cliente", "Nameservers (DNS)", "Plan", "Registrante", "N.º de licencia"];
+---
+
+<div class="flex flex-col gap-6" data-renewal-fields data-autofill={autofill ? JSON.stringify(defaults) : undefined}>
+  <div class="card">
+    <header>
+      <h2>Qué se renueva</h2>
+      <p>Identificá el servicio y a quién pertenece.</p>
+    </header>
+    <section class="grid gap-4 sm:grid-cols-2">
+      <div class="field">
+        <label for="r-category">Categoría</label>
+        <select id="r-category" class="select w-full" name="category" required>
+          {CATEGORIES.map((c) => <option value={c.value} selected={(values.category ?? "domain") === c.value}>{c.label}</option>)}
+        </select>
+      </div>
+
+      <div class="field">
+        <label for="r-client">Cliente</label>
+        <select id="r-client" class="select w-full" name="client_id">
+          <option value="" selected={!values.client_id}>— Sin cliente (interno) —</option>
+          {clients.map((c) => (
+            <option value={c.id} selected={values.client_id === c.id}>{c.name}{c.archived_at ? " (archivado)" : ""}</option>
+          ))}
+        </select>
+      </div>
+
+      <div class="field sm:col-span-2">
+        <label for="r-name">Nombre</label>
+        <input id="r-name" class="input" name="name" required maxlength="200" value={values.name ?? ""} placeholder="midominio.com.ar" />
+      </div>
+
+      <div class="field">
+        <label for="r-provider">Proveedor</label>
+        <input id="r-provider" class="input" name="provider" maxlength="120" value={values.provider ?? ""} placeholder="NIC Argentina, Hostinger…" />
+      </div>
+
+      <div class="field">
+        <label for="r-url">Link para renovar</label>
+        <input id="r-url" class="input" type="url" name="renewal_url" maxlength="500" value={values.renewal_url ?? ""} placeholder="https://" />
+        <p class="text-muted-foreground text-xs">Dónde se paga o renueva. Aparece como botón en la lista y en la ficha.</p>
+      </div>
+    </section>
+  </div>
+
+  <div class="card">
+    <header>
+      <h2>Plazos y costo</h2>
+      <p>Cuándo vence, cada cuánto se renueva y con cuánta anticipación avisar.</p>
+    </header>
+    <section class="grid gap-4 sm:grid-cols-2">
+      <div class="field">
+        <label for="r-due">Próximo vencimiento</label>
+        <input id="r-due" class="input" type="date" name="due_on" required value={values.due_on ?? ""} />
+      </div>
+
+      <div class="field">
+        <label for="r-started">Fecha de alta</label>
+        <input id="r-started" class="input" type="date" name="started_on" value={values.started_on ?? ""} />
+        <p class="text-muted-foreground text-xs">Opcional. Cuándo se contrató por primera vez.</p>
+      </div>
+
+      <div class="field">
+        <label for="r-count">Se renueva cada</label>
+        <div class="flex gap-2">
+          <input id="r-count" class="input w-24" type="number" name="period_count" min="1" max="1000" required value={values.period_count ?? "1"} aria-label="Cantidad" />
+          <select class="select grow" name="period_unit" aria-label="Unidad del período">
+            {UNITS.map((u) => <option value={u.value} selected={(values.period_unit ?? "year") === u.value}>{u.many}</option>)}
+          </select>
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="r-notice">Avisar con (días de anticipación)</label>
+        <input id="r-notice" class="input" type="number" name="notice_days" min="0" max="3650" required value={values.notice_days ?? "30"} />
+        <p class="text-muted-foreground text-xs">Desde ese día figura como "Por vencer".</p>
+      </div>
+
+      <div class="field sm:col-span-2">
+        <label for="r-cost">Costo</label>
+        <div class="flex gap-2 sm:max-w-sm">
+          <select class="select w-24" name="currency" aria-label="Moneda">
+            {CURRENCIES.map((c) => <option value={c} selected={(values.currency ?? "ARS") === c}>{c}</option>)}
+          </select>
+          <input id="r-cost" class="input grow" inputmode="decimal" name="cost" value={values.cost ?? ""} placeholder="Opcional" />
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <div class="card">
+    <header>
+      <h2>Quién recibe los avisos</h2>
+      <p>Estas personas reciben los avisos de este vencimiento, además de quienes están en la lista general.</p>
+    </header>
+    <section class="flex flex-col gap-4">
+      <RecipientsPicker members={members} value={recipients} />
+      <p class="text-muted-foreground border-t pt-4 text-sm">
+        {generalNames.length > 0 ? (
+          <>Ya reciben <strong>todos</strong> los vencimientos (lista general): {generalNames.join(", ")}. </>
+        ) : (
+          <>La lista general está vacía. </>
+        )}
+        <a href="/internal/renewals/alerts" class="underline">Configurar la lista general</a>
+      </p>
+    </section>
+  </div>
+
+  <div class="card">
+    <header>
+      <h2>Notas</h2>
+      <p>Cualquier aclaración libre sobre este vencimiento.</p>
+    </header>
+    <section>
+      <div class="field">
+        <label for="r-notes" class="sr-only">Notas</label>
+        <textarea id="r-notes" class="textarea" name="notes" rows="3" maxlength="2000">{values.notes ?? ""}</textarea>
+      </div>
+    </section>
+  </div>
+
+  <div class="card" data-custom-fields>
+    <header>
+      <h2>Datos adicionales</h2>
+      <p>Lo que necesites recordar: un nombre y su valor (usuario, DNS, n.º de cliente…). Es texto visible para todo el equipo, no guardes contraseñas.</p>
+    </header>
+    <section class="flex flex-col gap-3">
+      <div class="flex flex-col gap-2" data-cf-rows>
+        {customFields.map((f) => (
+          <div class="grid grid-cols-[1fr_auto] items-center gap-2 sm:grid-cols-[12rem_1fr_auto]" data-cf-row>
+            <input class="input col-start-1 row-start-1" name="cf_label" list="cf-label-suggestions" maxlength="60" value={f.label} placeholder="Nombre (ej.: Usuario)" aria-label="Nombre del dato" autocomplete="off" />
+            <input class="input col-span-2 row-start-2 sm:col-span-1 sm:col-start-2 sm:row-start-1" name="cf_value" maxlength="500" value={f.value} placeholder="Valor" aria-label="Valor del dato" />
+            <button type="button" class="btn col-start-2 row-start-1 sm:col-start-3" data-variant="ghost" data-size="icon" data-cf-remove aria-label="Quitar dato"><X /></button>
+          </div>
+        ))}
+      </div>
+
+      <div>
+        <button type="button" class="btn" data-variant="outline" data-size="sm" data-cf-add><Plus /> Agregar dato</button>
+      </div>
+
+      <datalist id="cf-label-suggestions">
+        {labelSuggestions.map((s) => <option value={s} />)}
+      </datalist>
+
+      <template data-cf-template>
+        <div class="grid grid-cols-[1fr_auto] items-center gap-2 sm:grid-cols-[12rem_1fr_auto]" data-cf-row>
+          <input class="input col-start-1 row-start-1" name="cf_label" list="cf-label-suggestions" maxlength="60" placeholder="Nombre (ej.: Usuario)" aria-label="Nombre del dato" autocomplete="off" />
+          <input class="input col-span-2 row-start-2 sm:col-span-1 sm:col-start-2 sm:row-start-1" name="cf_value" maxlength="500" placeholder="Valor" aria-label="Valor del dato" />
+          <button type="button" class="btn col-start-2 row-start-1 sm:col-start-3" data-variant="ghost" data-size="icon" data-cf-remove aria-label="Quitar dato">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+          </button>
+        </div>
+      </template>
+    </section>
+  </div>
+</div>
+
+<script>
+  // New renewal: choosing a category fills its usual period and notice days.
+  document.querySelectorAll<HTMLElement>("[data-renewal-fields][data-autofill]").forEach((root) => {
+    const defaults = JSON.parse(root.dataset.autofill ?? "{}") as Record<string, { count: number; unit: string; notice: number }>;
+    const field = (name: string) => root.querySelector<HTMLInputElement | HTMLSelectElement>(`[name=${name}]`)!;
+    field("category").addEventListener("change", (event) => {
+      const d = defaults[(event.target as HTMLSelectElement).value];
+      if (!d) return;
+      field("period_count").value = String(d.count);
+      field("period_unit").value = d.unit;
+      field("notice_days").value = String(d.notice);
+    });
+  });
+
+  // Extra data: add / remove label-value rows.
+  document.querySelectorAll<HTMLElement>("[data-custom-fields]").forEach((box) => {
+    const rows = box.querySelector<HTMLElement>("[data-cf-rows]")!;
+    const template = box.querySelector<HTMLTemplateElement>("[data-cf-template]")!;
+    box.querySelector("[data-cf-add]")!.addEventListener("click", () => {
+      const row = template.content.firstElementChild!.cloneNode(true) as HTMLElement;
+      rows.append(row);
+      row.querySelector<HTMLInputElement>("input")!.focus();
+    });
+    box.addEventListener("click", (event) => {
+      const remove = (event.target as HTMLElement).closest("[data-cf-remove]");
+      if (!remove) return;
+      const row = remove.closest<HTMLElement>("[data-cf-row]")!;
+      // Keep keyboard focus nearby instead of losing it with the removed row.
+      const next = row.nextElementSibling ?? row.previousElementSibling;
+      row.remove();
+      (next?.querySelector<HTMLInputElement>("input") ?? box.querySelector<HTMLButtonElement>("[data-cf-add]"))?.focus();
+    });
+  });
+</script>
+
+<style is:global>
+  /* The datalist arrow the browser draws on the label inputs: suggestions still
+     appear while typing, but the arrow looked like a broken dropdown. */
+  [data-custom-fields] input[list]::-webkit-calendar-picker-indicator {
+    display: none !important;
+  }
+</style>

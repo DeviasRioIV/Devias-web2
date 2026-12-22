@@ -1,0 +1,297 @@
+---
+// One renewal: renew it, edit it, see its history, cancel / reactivate / delete.
+//
+// Plain HTML forms posting back here (POST -> redirect -> GET). Writes use the
+// member's session so RLS applies; "Renovar" calls the renew_renewal() SQL
+// function, which moves the date and logs the event in one transaction.
+import { Ban, CalendarClock, CheckCheck, ExternalLink, History, RotateCcw, Save, Trash2, TriangleAlert, ArrowLeft } from "@lucide/astro";
+import RenewalFields from "../../../../components/Internal/RenewalFields.astro";
+import InternalLayout from "../../../../layouts/InternalLayout.astro";
+import {
+  loadMembers,
+  loadRecipients,
+  parseRecipients,
+  recipientLabels,
+  recipientsFromForm,
+  saveRecipients,
+  type RecipientsValue,
+} from "../../../../lib/internal/recipients";
+import {
+  STATE_META,
+  categoryLabel,
+  firstIssue,
+  formatDay,
+  formatMoney,
+  linkHost,
+  parseRenewForm,
+  parseRenewalForm,
+  periodLabel,
+  relativeDays,
+  renewalFormValues,
+  renewalToFormValues,
+  uuidSchema,
+  type Renewal,
+  type RenewalEvent,
+  type RenewalFormValues,
+} from "../../../../lib/internal/renewals";
+
+export const prerender = false;
+
+const supabase = Astro.locals.supabase;
+const me = Astro.locals.profile!;
+
+const parsedId = uuidSchema.safeParse(Astro.params.id);
+if (!parsedId.success) return Astro.redirect("/internal/renewals?error=not_found");
+const id = parsedId.data;
+const here = `/internal/renewals/${id}`;
+const back = (key: "ok" | "error", code: string) => Astro.redirect(`${here}?${key}=${code}`);
+
+let formValues: Partial<RenewalFormValues> | undefined;
+let formRecipients: RecipientsValue | undefined;
+let formError: string | undefined;
+
+if (Astro.request.method === "POST") {
+  const form = await Astro.request.formData();
+  const intent = String(form.get("intent") ?? "");
+
+  if (intent === "update") {
+    const parsed = parseRenewalForm(form);
+    const rawRecipients = recipientsFromForm(form);
+    const parsedRecipients = parseRecipients(rawRecipients);
+    const issue = !parsed.success
+      ? firstIssue(parsed.error)
+      : !parsedRecipients.success
+        ? firstIssue(parsedRecipients.error)
+        : null;
+    if (issue !== null || !parsed.success || !parsedRecipients.success) {
+      formValues = renewalFormValues(form);
+      formRecipients = rawRecipients;
+      formError = issue ?? "Revisá los datos ingresados.";
+    } else {
+      const { error } = await supabase.from("renewals").update(parsed.data).eq("id", id);
+      if (error) {
+        console.error("[internal/renewals] update failed:", error);
+        return back("error", "server");
+      }
+      const saved = await saveRecipients(supabase, id, parsedRecipients.data);
+      return saved ? back("ok", "saved") : back("error", "recipients");
+    }
+  } else if (intent === "renew") {
+    const parsed = parseRenewForm(form);
+    if (!parsed.success) return back("error", "amount");
+    const { error } = await supabase.rpc("renew_renewal", {
+      p_renewal_id: id,
+      p_amount: parsed.data.amount,
+      p_note: parsed.data.note,
+    });
+    const toList = form.get("return") === "list";
+    if (error) {
+      console.error("[internal/renewals] renew failed:", error);
+      if (toList) return Astro.redirect("/internal/renewals?error=renew_failed");
+      return back("error", error.message.includes("renewal_cancelled") ? "cancelled" : "server");
+    }
+    return toList ? Astro.redirect("/internal/renewals?ok=renewed") : back("ok", "renewed");
+  } else if (intent === "cancel" || intent === "reactivate") {
+    const { error } = await supabase
+      .from("renewals")
+      .update({ cancelled_at: intent === "cancel" ? new Date().toISOString() : null })
+      .eq("id", id);
+    if (error) {
+      console.error("[internal/renewals] cancel failed:", error);
+      return back("error", "server");
+    }
+    return back("ok", intent === "cancel" ? "cancelled" : "reactivated");
+  } else if (intent === "delete") {
+    if (me.role !== "super_admin") return back("error", "forbidden");
+    const { error, count } = await supabase.from("renewals").delete({ count: "exact" }).eq("id", id);
+    if (error) {
+      console.error("[internal/renewals] delete failed:", error);
+      return back("error", "server");
+    }
+    if (!count) return back("error", "forbidden");
+    return Astro.redirect("/internal/renewals?ok=deleted");
+  } else {
+    return back("error", "invalid");
+  }
+}
+
+const [{ data: renewal }, { data: events }, { data: clients }, members, ownRecipients, general] = await Promise.all([
+  supabase.from("renewals_overview").select("*").eq("id", id).maybeSingle<Renewal>(),
+  supabase.from("renewal_events").select("*").eq("renewal_id", id).order("renewed_on", { ascending: false }).order("created_at", { ascending: false }).returns<RenewalEvent[]>(),
+  supabase.from("clients").select("id, name, archived_at").order("name"),
+  loadMembers(supabase),
+  loadRecipients(supabase, id),
+  loadRecipients(supabase, null),
+]);
+if (!renewal) return Astro.redirect("/internal/renewals?error=not_found");
+
+// Active clients, plus the linked one even if it's archived.
+const clientOptions = (clients ?? []).filter((c) => !c.archived_at || c.id === renewal.client_id);
+
+const okMessages: Record<string, string> = {
+  created: "Vencimiento creado.",
+  saved: "Cambios guardados.",
+  renewed: "Marcado como renovado. El próximo vencimiento ya está actualizado.",
+  cancelled: "Vencimiento cancelado. Ya no genera avisos.",
+  reactivated: "Vencimiento reactivado.",
+};
+const errorMessages: Record<string, string> = {
+  invalid: "La solicitud no es válida.",
+  forbidden: "Solo un super admin puede eliminar vencimientos.",
+  amount: "El monto de la renovación no es válido.",
+  recipients: "El vencimiento se guardó, pero no pudimos guardar los destinatarios. Volvé a elegirlos y guardá de nuevo.",
+  cancelled: "Un vencimiento cancelado no se puede renovar. Reactivalo primero.",
+  server: "Ocurrió un error. Intentá de nuevo.",
+};
+const ok = okMessages[Astro.url.searchParams.get("ok") ?? ""];
+const error = formError ?? errorMessages[Astro.url.searchParams.get("error") ?? ""];
+
+const meta = STATE_META[renewal.alert_state];
+const isCancelled = renewal.alert_state === "cancelled";
+const history = events ?? [];
+---
+
+<InternalLayout title={renewal.name}>
+  <div class="flex flex-col gap-6">
+    <div class="flex flex-wrap items-start justify-between gap-3">
+      <div>
+        <a href="/internal/renewals" class="text-muted-foreground hover:text-foreground mb-2 inline-flex items-center gap-1 text-sm">
+          <ArrowLeft class="size-4" /> Vencimientos
+        </a>
+        <div class="flex flex-wrap items-center gap-3">
+          <h1 class="text-2xl font-semibold">{renewal.name}</h1>
+          <span class={`badge ${meta.badgeClass}`} data-variant={meta.variant}>{meta.label}</span>
+        </div>
+        <p class="text-muted-foreground text-sm">
+          {categoryLabel(renewal.category)}{renewal.provider ? ` · ${renewal.provider}` : ""}{" · "}
+          {renewal.client_id ? <a href={`/internal/clients/${renewal.client_id}`} class="hover:underline">{renewal.client_name}</a> : "Interno"}
+        </p>
+      </div>
+      <form method="post">
+        <input type="hidden" name="intent" value={isCancelled ? "reactivate" : "cancel"} />
+        <button type="submit" class="btn" data-variant="outline">
+          {isCancelled ? <RotateCcw /> : <Ban />}
+          {isCancelled ? "Reactivar" : "Cancelar vencimiento"}
+        </button>
+      </form>
+    </div>
+
+    {ok && <div class="alert"><section>{ok}</section></div>}
+    {error && (
+      <div class="alert" data-variant="destructive">
+        <TriangleAlert />
+        <section>{error}</section>
+      </div>
+    )}
+    {!renewal.has_recipients && !isCancelled && (
+      <div class="alert">
+        <TriangleAlert />
+        <section>
+          Nadie va a recibir avisos de este vencimiento: no tiene destinatarios y la lista general está vacía.
+          Elegí quién en "Quién recibe los avisos", más abajo, o <a href="/internal/renewals/alerts" class="underline">configurá la lista general</a>.
+        </section>
+      </div>
+    )}
+
+    <div class="card">
+      <header>
+        <h2 class="flex items-center gap-2"><CalendarClock class="size-5" /> Próximo vencimiento: {formatDay(renewal.due_on)}</h2>
+        <p>
+          {!isCancelled && <>{relativeDays(renewal.days_remaining)[0].toUpperCase() + relativeDays(renewal.days_remaining).slice(1)} · </>}
+          {periodLabel(renewal.period_count, renewal.period_unit)} · aviso {renewal.notice_days} días antes
+        </p>
+      </header>
+      {!isCancelled && renewal.renewal_url && (
+        <section class="flex flex-wrap items-center gap-3 border-b pb-4">
+          <a href={renewal.renewal_url} target="_blank" rel="noopener noreferrer" class="btn">
+            <ExternalLink /> Ir a renovar en {linkHost(renewal.renewal_url)}
+          </a>
+          <p class="text-muted-foreground text-sm">Se abre en otra pestaña. Cuando lo pagues, registralo acá abajo.</p>
+        </section>
+      )}
+      {!isCancelled && (
+        <section>
+          <form method="post" data-confirm={`¿Marcar ${renewal.name} como renovado? El vencimiento avanza un período.`} class="grid gap-3 sm:grid-cols-[12rem_1fr_auto] sm:items-end">
+            <input type="hidden" name="intent" value="renew" />
+            <div class="field">
+              <label for="renew-amount">Monto pagado ({renewal.currency})</label>
+              <input id="renew-amount" class="input" inputmode="decimal" name="amount" placeholder={renewal.cost !== null ? String(renewal.cost) : "Opcional"} />
+            </div>
+            <div class="field">
+              <label for="renew-note">Nota</label>
+              <input id="renew-note" class="input" name="note" maxlength="500" placeholder="Ej.: pagado con tarjeta de la empresa" />
+            </div>
+            <button type="submit" class="btn" data-variant={renewal.renewal_url ? "outline" : "default"}><CheckCheck /> Marcar como renovado</button>
+          </form>
+        </section>
+      )}
+    </div>
+
+    <form method="post" class="flex flex-col gap-6">
+      <input type="hidden" name="intent" value="update" />
+      <RenewalFields
+        values={formValues ?? renewalToFormValues(renewal)}
+        clients={clientOptions}
+        members={members}
+        recipients={formRecipients ?? ownRecipients}
+        generalNames={recipientLabels(general, members)}
+      />
+      <div class="pointer-events-none sticky bottom-4 z-10 flex justify-end gap-2">
+        <button type="submit" class="btn pointer-events-auto shadow-lg"><Save /> Guardar cambios</button>
+      </div>
+    </form>
+
+    <div class="card">
+      <header>
+        <h2 class="flex items-center gap-2"><History class="size-5" /> Historial de renovaciones</h2>
+      </header>
+      <section>
+        {history.length === 0 ? (
+          <p class="text-muted-foreground text-sm">Todavía no se renovó desde el panel.</p>
+        ) : (
+          <div class="table-container">
+            <table class="table">
+              <thead>
+                <tr><th>Renovado el</th><th>Vencía</th><th>Pasó a vencer</th><th>Monto</th><th>Nota</th></tr>
+              </thead>
+              <tbody>
+                {history.map((e) => (
+                  <tr>
+                    <td>{formatDay(e.renewed_on)}</td>
+                    <td>{formatDay(e.previous_due_on)}</td>
+                    <td>{formatDay(e.new_due_on)}</td>
+                    <td>{formatMoney(e.amount, renewal.currency)}</td>
+                    <td>{e.note ?? <span class="text-muted-foreground">—</span>}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+    </div>
+
+    {me.role === "super_admin" && (
+      <div class="card border-destructive/40">
+        <header>
+          <h2>Zona de peligro</h2>
+          <p>Eliminar borra el vencimiento y su historial para siempre. Si solo ya no se usa, mejor cancelalo.</p>
+        </header>
+        <footer>
+          <form method="post" data-confirm={`¿Eliminar definitivamente ${renewal.name}? No se puede deshacer.`}>
+            <input type="hidden" name="intent" value="delete" />
+            <button type="submit" class="btn" data-variant="destructive"><Trash2 /> Eliminar vencimiento</button>
+          </form>
+        </footer>
+      </div>
+    )}
+  </div>
+
+  <script>
+    document.querySelectorAll<HTMLFormElement>("form[data-confirm]").forEach((form) => {
+      form.addEventListener("submit", (event) => {
+        if (!confirm(form.dataset.confirm ?? "¿Seguro?")) event.preventDefault();
+      });
+    });
+  </script>
+</InternalLayout>

@@ -1,0 +1,373 @@
+---
+// One client: its data, its contacts, archive / delete.
+//
+// Every action is a plain HTML form posting back here (POST -> redirect -> GET,
+// same pattern as /internal/users). Writes use the signed-in member's session,
+// so RLS decides who can do what (only super_admins can hard-delete).
+import { Archive, ArchiveRestore, ArrowLeft, ImageOff, Mail, Phone, Save, Trash2, TriangleAlert, Upload, UserPlus } from "@lucide/astro";
+import ClientFields from "../../../../components/Internal/ClientFields.astro";
+import ContactFields from "../../../../components/Internal/ContactFields.astro";
+import InternalLayout from "../../../../layouts/InternalLayout.astro";
+import {
+  removeAllClientLogos,
+  removeClientLogo,
+  replaceClientLogo,
+  signedLogoUrls,
+} from "../../../../lib/internal/clientLogo";
+import {
+  STATE_META,
+  categoryLabel,
+  formatDay,
+  relativeDays,
+  type Renewal,
+} from "../../../../lib/internal/renewals";
+import {
+  DEFAULT_BRAND_COLOR,
+  clientFormValues,
+  firstIssue,
+  formatDate,
+  parseClientForm,
+  parseContactForm,
+  uuidSchema,
+  type Client,
+  type ClientContact,
+  type ClientFormValues,
+} from "../../../../lib/internal/clients";
+
+export const prerender = false;
+
+const supabase = Astro.locals.supabase;
+const me = Astro.locals.profile!;
+
+const parsedId = uuidSchema.safeParse(Astro.params.id);
+if (!parsedId.success) return Astro.redirect("/internal/clients?error=not_found");
+const clientId = parsedId.data;
+const here = `/internal/clients/${clientId}`;
+
+const back = (key: "ok" | "error", code: string) => Astro.redirect(`${here}?${key}=${code}`);
+
+// Set when a client-data form fails validation: re-rendered with what was typed.
+let formValues: Partial<ClientFormValues> | undefined;
+let formError: string | undefined;
+
+if (Astro.request.method === "POST") {
+  const form = await Astro.request.formData();
+  const intent = String(form.get("intent") ?? "");
+  const contactId = uuidSchema.safeParse(form.get("contact_id"));
+
+  if (intent === "update_client") {
+    const parsed = parseClientForm(form);
+    if (!parsed.success) {
+      formValues = clientFormValues(form);
+      formError = firstIssue(parsed.error);
+    } else {
+      const { error } = await supabase.from("clients").update(parsed.data).eq("id", clientId);
+      if (error) {
+        console.error("[internal/clients] update failed:", error);
+        return back("error", "server");
+      }
+      return back("ok", "saved");
+    }
+  } else if (intent === "archive" || intent === "unarchive") {
+    const { error } = await supabase
+      .from("clients")
+      .update({ archived_at: intent === "archive" ? new Date().toISOString() : null })
+      .eq("id", clientId);
+    if (error) {
+      console.error("[internal/clients] archive failed:", error);
+      return back("error", "server");
+    }
+    return back("ok", intent === "archive" ? "archived" : "unarchived");
+  } else if (intent === "upload_logo" || intent === "remove_logo") {
+    const { data: current } = await supabase.from("clients").select("logo_path").eq("id", clientId).maybeSingle();
+    if (!current) return Astro.redirect("/internal/clients?error=not_found");
+
+    if (intent === "remove_logo") {
+      const removed = await removeClientLogo(supabase, clientId, current.logo_path);
+      return removed ? back("ok", "logo_removed") : back("error", "server");
+    }
+    const failure = await replaceClientLogo(supabase, clientId, form.get("logo"), current.logo_path);
+    return failure ? back("error", failure) : back("ok", "logo_saved");
+  } else if (intent === "delete_client") {
+    if (me.role !== "super_admin") return back("error", "forbidden");
+    const { error, count } = await supabase.from("clients").delete({ count: "exact" }).eq("id", clientId);
+    if (error) {
+      console.error("[internal/clients] delete failed:", error);
+      // 23503: something (reports, renewals) still points at this client.
+      return back("error", error.code === "23503" ? "in_use" : "server");
+    }
+    if (!count) return back("error", "forbidden");
+    // Storage files don't cascade with the row; clean them up once it's gone.
+    await removeAllClientLogos(supabase, clientId);
+    return Astro.redirect("/internal/clients?ok=deleted");
+  } else if (intent === "add_contact" || intent === "update_contact") {
+    const parsed = parseContactForm(form);
+    if (!parsed.success) return back("error", `contact_${parsed.error.issues[0]?.path[0] ?? "invalid"}`);
+
+    if (intent === "add_contact") {
+      const { error } = await supabase.from("client_contacts").insert({ ...parsed.data, client_id: clientId });
+      if (error) {
+        console.error("[internal/clients] add contact failed:", error);
+        return back("error", "server");
+      }
+      return back("ok", "contact_added");
+    }
+    if (!contactId.success) return back("error", "invalid");
+    const { error } = await supabase
+      .from("client_contacts")
+      .update(parsed.data)
+      .eq("id", contactId.data)
+      .eq("client_id", clientId);
+    if (error) {
+      console.error("[internal/clients] update contact failed:", error);
+      return back("error", "server");
+    }
+    return back("ok", "contact_saved");
+  } else if (intent === "delete_contact") {
+    if (!contactId.success) return back("error", "invalid");
+    const { error } = await supabase
+      .from("client_contacts")
+      .delete()
+      .eq("id", contactId.data)
+      .eq("client_id", clientId);
+    if (error) {
+      console.error("[internal/clients] delete contact failed:", error);
+      return back("error", "server");
+    }
+    return back("ok", "contact_deleted");
+  } else {
+    return back("error", "invalid");
+  }
+}
+
+const [{ data: client }, { data: contacts }, { data: renewals }] = await Promise.all([
+  supabase.from("clients").select("*").eq("id", clientId).maybeSingle<Client>(),
+  supabase.from("client_contacts").select("*").eq("client_id", clientId).order("created_at").returns<ClientContact[]>(),
+  supabase.from("renewals_overview").select("*").eq("client_id", clientId).neq("alert_state", "cancelled").order("due_on").returns<Renewal[]>(),
+]);
+if (!client) return Astro.redirect("/internal/clients?error=not_found");
+const logoUrl = client.logo_path ? ((await signedLogoUrls(supabase, [client.logo_path])).get(client.logo_path) ?? null) : null;
+
+const okMessages: Record<string, string> = {
+  logo_saved: "Logo actualizado.",
+  logo_removed: "Logo quitado.",
+  created: "Cliente creado. Ahora podés agregar sus contactos.",
+  saved: "Cambios guardados.",
+  archived: "Cliente archivado. Ya no aparece en la lista, pero se conserva su historial.",
+  unarchived: "Cliente restaurado.",
+  contact_added: "Contacto agregado.",
+  contact_saved: "Contacto actualizado.",
+  contact_deleted: "Contacto eliminado.",
+};
+const errorMessages: Record<string, string> = {
+  invalid: "La solicitud no es válida.",
+  forbidden: "Solo un super admin puede eliminar clientes.",
+  in_use: "Este cliente tiene reportes o vencimientos asociados. Archivalo en lugar de eliminarlo.",
+  logo_empty: "Elegí una imagen para subir.",
+  logo_too_big: "El logo pesa más de 2 MB. Probá con una versión más liviana.",
+  logo_type: "El logo tiene que ser una imagen PNG, JPG o WebP.",
+  contact_name: "El contacto necesita un nombre.",
+  contact_email: "Revisá el email del contacto: tiene que ser válido, y es obligatorio si recibe reportes o avisos.",
+  contact_invalid: "Revisá los datos del contacto.",
+  server: "Ocurrió un error. Intentá de nuevo.",
+};
+const okCode = Astro.url.searchParams.get("ok") ?? "";
+const errCode = Astro.url.searchParams.get("error") ?? "";
+const ok = okMessages[okCode];
+const error = formError ?? errorMessages[errCode];
+
+const archived = Boolean(client.archived_at);
+const list = contacts ?? [];
+---
+
+<InternalLayout title={client.name}>
+  <div class="flex flex-col gap-6">
+    <div class="flex flex-wrap items-start justify-between gap-3">
+      <div>
+        <a href="/internal/clients" class="text-muted-foreground hover:text-foreground mb-2 inline-flex items-center gap-1 text-sm">
+          <ArrowLeft class="size-4" /> Clientes
+        </a>
+        <div class="flex flex-wrap items-center gap-3">
+          {logoUrl ? (
+            <img src={logoUrl} alt={`Logo de ${client.name}`} class="size-10 shrink-0 rounded-md border bg-white object-contain p-1" />
+          ) : (
+            <span class="size-4 shrink-0 rounded-full border" style={`background:${client.brand_color ?? DEFAULT_BRAND_COLOR}`} aria-hidden="true"></span>
+          )}
+          <h1 class="text-2xl font-semibold">{client.name}</h1>
+          {archived && <span class="badge" data-variant="secondary"><Archive class="size-3" /> Archivado</span>}
+        </div>
+        <p class="text-muted-foreground text-sm">
+          {client.legal_name ? `${client.legal_name} · ` : ""}Cliente desde {formatDate(client.created_at)}
+        </p>
+      </div>
+      <form method="post">
+        <input type="hidden" name="intent" value={archived ? "unarchive" : "archive"} />
+        <button type="submit" class="btn" data-variant="outline">
+          {archived ? <ArchiveRestore /> : <Archive />}
+          {archived ? "Restaurar" : "Archivar"}
+        </button>
+      </form>
+    </div>
+
+    {ok && <div class="alert"><section>{ok}</section></div>}
+    {error && (
+      <div class="alert" data-variant="destructive">
+        <TriangleAlert />
+        <section>{error}</section>
+      </div>
+    )}
+
+    <form method="post" class="card">
+      <input type="hidden" name="intent" value="update_client" />
+      <header>
+        <h2>Datos del cliente</h2>
+        <p>Se usan para dar identidad (nombre, color) a los reportes.</p>
+      </header>
+      <section>
+        <ClientFields values={formValues ?? client} />
+      </section>
+      <footer class="flex justify-end">
+        <button type="submit" class="btn"><Save /> Guardar cambios</button>
+      </footer>
+    </form>
+
+    <div class="card">
+      <header>
+        <h2>Logo</h2>
+        <p>Aparece en el encabezado de los reportes. PNG, JPG o WebP, hasta 2 MB. Un fondo transparente o claro se ve mejor.</p>
+      </header>
+      <section class="flex flex-col gap-4 sm:flex-row sm:items-center">
+        <div class="bg-white flex h-24 w-40 shrink-0 items-center justify-center overflow-hidden rounded-lg border p-2">
+          {logoUrl ? (
+            <img src={logoUrl} alt={`Logo de ${client.name}`} class="h-full w-full object-contain" />
+          ) : (
+            <span class="text-xs text-neutral-500">Sin logo</span>
+          )}
+        </div>
+        <div class="flex grow flex-col gap-3">
+          <form method="post" enctype="multipart/form-data" class="flex flex-col gap-3 sm:flex-row sm:items-center">
+            <input type="hidden" name="intent" value="upload_logo" />
+            <input class="input grow" type="file" name="logo" accept="image/png,image/jpeg,image/webp" required aria-label="Archivo del logo" />
+            <button type="submit" class="btn"><Upload /> {logoUrl ? "Reemplazar" : "Subir logo"}</button>
+          </form>
+          {logoUrl && (
+            <form method="post" data-confirm="¿Quitar el logo de este cliente?">
+              <input type="hidden" name="intent" value="remove_logo" />
+              <button type="submit" class="btn" data-variant="outline" data-size="sm"><ImageOff /> Quitar logo</button>
+            </form>
+          )}
+        </div>
+      </section>
+    </div>
+
+    <div class="card">
+      <header>
+        <h2>Vencimientos</h2>
+        <p>Dominios, hosting y licencias de este cliente que siguen activos.</p>
+      </header>
+      <section class="flex flex-col gap-3">
+        {(renewals ?? []).length === 0 ? (
+          <p class="text-muted-foreground text-sm">No tiene vencimientos activos.</p>
+        ) : (
+          <ul class="flex flex-col divide-y rounded-lg border">
+            {(renewals ?? []).map((r) => (
+              <li>
+                <a href={`/internal/renewals/${r.id}`} class="hover:bg-accent/40 flex flex-wrap items-center justify-between gap-2 p-3">
+                  <span class="min-w-0">
+                    <span class="block truncate font-medium">{r.name}</span>
+                    <span class="text-muted-foreground text-xs">{categoryLabel(r.category)} · vence {formatDay(r.due_on)} ({relativeDays(r.days_remaining)})</span>
+                  </span>
+                  <span class={`badge ${STATE_META[r.alert_state].badgeClass}`} data-variant={STATE_META[r.alert_state].variant}>{STATE_META[r.alert_state].label}</span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        )}
+        <div>
+          <a href={`/internal/renewals/new?client=${client.id}`} class="btn" data-variant="outline" data-size="sm">Agregar vencimiento</a>
+        </div>
+      </section>
+    </div>
+
+    <div class="card">
+      <header>
+        <h2>Contactos</h2>
+        <p>Los que tienen "Recibe reportes" reciben los reportes por email, y los de "avisos" reciben los vencimientos.</p>
+      </header>
+      <section class="flex flex-col gap-4">
+        {list.length === 0 && <p class="text-muted-foreground text-sm">Este cliente todavía no tiene contactos.</p>}
+
+        {list.map((c) => (
+          <details class="group rounded-lg border">
+            <summary class="flex cursor-pointer list-none flex-wrap items-center justify-between gap-2 p-4">
+              <div class="min-w-0">
+                <p class="font-medium">
+                  {c.name}
+                  {c.role && <span class="text-muted-foreground font-normal"> · {c.role}</span>}
+                </p>
+                <p class="text-muted-foreground flex flex-wrap items-center gap-x-4 text-xs">
+                  {c.email && <span class="inline-flex items-center gap-1"><Mail class="size-3" /> {c.email}</span>}
+                  {c.phone && <span class="inline-flex items-center gap-1"><Phone class="size-3" /> {c.phone}</span>}
+                </p>
+              </div>
+              <div class="flex gap-1">
+                {c.receives_reports && <span class="badge">Reportes</span>}
+                {c.receives_renewal_alerts && <span class="badge" data-variant="secondary">Vencimientos</span>}
+              </div>
+            </summary>
+            <div class="border-t p-4">
+              <form method="post" class="flex flex-col gap-4">
+                <input type="hidden" name="intent" value="update_contact" />
+                <input type="hidden" name="contact_id" value={c.id} />
+                <ContactFields uid={`c-${c.id}`} contact={c} />
+                <div class="flex justify-end">
+                  <button type="submit" class="btn" data-size="sm"><Save /> Guardar</button>
+                </div>
+              </form>
+              <form method="post" class="mt-2 flex justify-end" data-confirm={`¿Eliminar a ${c.name}?`}>
+                <input type="hidden" name="intent" value="delete_contact" />
+                <input type="hidden" name="contact_id" value={c.id} />
+                <button type="submit" class="btn" data-variant="destructive" data-size="sm"><Trash2 /> Eliminar contacto</button>
+              </form>
+            </div>
+          </details>
+        ))}
+
+        <details class="rounded-lg border border-dashed" open={list.length === 0}>
+          <summary class="flex cursor-pointer list-none items-center gap-2 p-4 font-medium"><UserPlus class="size-4" /> Agregar contacto</summary>
+          <form method="post" class="flex flex-col gap-4 border-t p-4">
+            <input type="hidden" name="intent" value="add_contact" />
+            <ContactFields uid="new" contact={{ receives_reports: true }} />
+            <div class="flex justify-end">
+              <button type="submit" class="btn"><UserPlus /> Agregar</button>
+            </div>
+          </form>
+        </details>
+      </section>
+    </div>
+
+    {me.role === "super_admin" && (
+      <div class="card border-destructive/40">
+        <header>
+          <h2>Zona de peligro</h2>
+          <p>Eliminar borra el cliente y sus contactos para siempre. Si ya tiene historial, mejor archivalo.</p>
+        </header>
+        <footer>
+          <form method="post" data-confirm={`¿Eliminar definitivamente a ${client.name}? No se puede deshacer.`}>
+            <input type="hidden" name="intent" value="delete_client" />
+            <button type="submit" class="btn" data-variant="destructive"><Trash2 /> Eliminar cliente</button>
+          </form>
+        </footer>
+      </div>
+    )}
+  </div>
+
+  <script>
+    // Ask before destructive actions.
+    document.querySelectorAll<HTMLFormElement>("form[data-confirm]").forEach((form) => {
+      form.addEventListener("submit", (event) => {
+        if (!confirm(form.dataset.confirm ?? "¿Seguro?")) event.preventDefault();
+      });
+    });
+  </script>
+</InternalLayout>
