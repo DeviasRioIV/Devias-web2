@@ -6,7 +6,7 @@ import { ArrowLeft, Save, TriangleAlert } from "@lucide/astro";
 import InternalLayout from "../../../../layouts/InternalLayout.astro";
 import PeriodPicker from "../../../../components/Internal/PeriodPicker.astro";
 import { firstIssue, uuidSchema } from "../../../../lib/internal/clients";
-import { PRESETS, presetRange, todayAR } from "../../../../lib/internal/reports/dates";
+import { PRESETS, isValidDay, presetRange, todayAR } from "../../../../lib/internal/reports/dates";
 import {
   DEFAULT_CLOSING,
   DEFAULT_GREETING,
@@ -31,6 +31,13 @@ let values: ReportFormValues = {
   intro: "",
   closing: DEFAULT_CLOSING,
 };
+// Arriving from the Novedades filters brings the period along (?from=&to=).
+const qFrom = Astro.url.searchParams.get("from") ?? "";
+const qTo = Astro.url.searchParams.get("to") ?? "";
+if (isValidDay(qFrom) && isValidDay(qTo) && qTo >= qFrom) {
+  values.period_start = qFrom;
+  values.period_end = qTo;
+}
 const preselected = uuidSchema.safeParse(Astro.url.searchParams.get("client"));
 if (preselected.success && clients?.some((c) => c.id === preselected.data)) values.client_id = preselected.data;
 let error: string | undefined;
