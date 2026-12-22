@@ -2,11 +2,12 @@
 // Reports list: how many items each has and whether the client has been told.
 // Filters: client and delivery state (?client=<id>&state=sent|unsent|changed).
 import { CircleCheck, FileText, Plus, TriangleAlert } from "@lucide/astro";
+import PeriodPicker from "../../../../components/Internal/PeriodPicker.astro";
 import ReportsTabs from "../../../../components/Internal/ReportsTabs.astro";
 import InternalLayout from "../../../../layouts/InternalLayout.astro";
 import { flashToasts } from "../../../../lib/internal/flash";
 import { formatDate, uuidSchema } from "../../../../lib/internal/clients";
-import { periodLabel } from "../../../../lib/internal/reports/dates";
+import { PRESETS, isValidDay, periodLabel, presetRange, todayAR } from "../../../../lib/internal/reports/dates";
 
 export const prerender = false;
 
@@ -19,6 +20,13 @@ const STATES = [
   { value: "unsent", label: "Sin enviar" },
 ] as const;
 const state = STATES.find((s) => s.value === params.get("state"))?.value ?? null;
+const fromParam = params.get("from") ?? "";
+const toParam = params.get("to") ?? "";
+const from = isValidDay(fromParam) ? fromParam : null;
+const to = isValidDay(toParam) ? toParam : null;
+// These characters mean something inside a PostgREST filter: drop them rather than escape.
+const q = (params.get("q") ?? "").replace(/[,()*\\%_]/g, " ").replace(/\s+/g, " ").trim().slice(0, 80);
+const presets = PRESETS.map((p) => ({ ...p, range: presetRange(p.value, todayAR()) }));
 
 type Row = {
   id: string;
@@ -43,6 +51,10 @@ let query = supabase
 if (clientFilter.success) query = query.eq("client_id", clientFilter.data);
 if (state === "unsent") query = query.eq("deliveries_count", 0);
 if (state === "sent") query = query.gt("deliveries_count", 0).eq("changed_since_sent", false);
+// Reports whose period overlaps the chosen range (not only the ones fully inside it).
+if (from) query = query.gte("period_end", from);
+if (to) query = query.lte("period_start", to);
+if (q) query = query.or(`title.ilike.%${q}%,client_name.ilike.%${q}%`);
 if (state === "changed") query = query.eq("changed_since_sent", true);
 
 const [{ data, error: loadError }, { data: clients }] = await Promise.all([
@@ -50,7 +62,7 @@ const [{ data, error: loadError }, { data: clients }] = await Promise.all([
   supabase.from("clients").select("id, name").is("archived_at", null).order("name"),
 ]);
 const reports = data ?? [];
-const active = clientFilter.success || state !== null;
+const active = clientFilter.success || state !== null || from !== null || to !== null || q !== "";
 
 const okMessages: Record<string, string> = { deleted: "Reporte eliminado. Sus ítems se conservan en el cliente." };
 const errorMessages: Record<string, string> = { not_found: "No encontramos ese reporte." };
@@ -79,25 +91,39 @@ const newHref = clientFilter.success ? `/internal/reports/new?client=${clientFil
         </div>
       )}
 
-      <form method="get" class="mb-4 flex flex-wrap items-end gap-3">
-        <div class="field w-64">
-          <label for="f-client" class="label">Cliente</label>
-          <select id="f-client" name="client" class="select w-full" onchange="this.form.submit()">
-            <option value="">Todos los clientes</option>
-            {(clients ?? []).map((c) => (
-              <option value={c.id} selected={clientFilter.success && clientFilter.data === c.id}>{c.name}</option>
-            ))}
-          </select>
-        </div>
-        <div class="field w-64">
-          <label for="f-state" class="label">Envío</label>
-          <select id="f-state" name="state" class="select w-full" onchange="this.form.submit()">
-            <option value="">Todos</option>
-            {STATES.map((s) => <option value={s.value} selected={state === s.value}>{s.label}</option>)}
-          </select>
-        </div>
-        {active && <a href="/internal/reports" class="btn" data-variant="outline">Limpiar filtros</a>}
-        <noscript><button type="submit" class="btn" data-variant="outline">Filtrar</button></noscript>
+      <form method="get" class="card mb-4">
+        <section class="flex flex-col gap-4">
+          <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <div class="field">
+              <label for="f-client" class="label">Cliente</label>
+              <select id="f-client" name="client" class="select w-full">
+                <option value="">Todos los clientes</option>
+                {(clients ?? []).map((c) => (
+                  <option value={c.id} selected={clientFilter.success && clientFilter.data === c.id}>{c.name}</option>
+                ))}
+              </select>
+            </div>
+            <div class="field">
+              <label for="f-state" class="label">Envío</label>
+              <select id="f-state" name="state" class="select w-full">
+                <option value="">Todos</option>
+                {STATES.map((s) => <option value={s.value} selected={state === s.value}>{s.label}</option>)}
+              </select>
+            </div>
+            <div class="field sm:col-span-2 lg:col-span-1">
+              <label for="f-q" class="label">Buscar por título o cliente</label>
+              <input id="f-q" class="input" name="q" maxlength="80" value={q} placeholder="Por ejemplo: octubre" />
+            </div>
+          </div>
+          <div>
+            <p class="label mb-2">Período del reporte <span class="text-muted-foreground font-normal">(muestra los que se superponen con estas fechas)</span></p>
+            <PeriodPicker start={from ?? ""} end={to ?? ""} presets={presets} startName="from" endName="to" required={false} />
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <button type="submit" class="btn">Filtrar</button>
+            {active && <a href="/internal/reports" class="btn" data-variant="outline">Limpiar filtros</a>}
+          </div>
+        </section>
       </form>
 
       <div class="card">
