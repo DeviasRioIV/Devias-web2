@@ -1,6 +1,6 @@
 ---
 // Renewals list: counters by state, filters, and a quick "Renovar" per row.
-import { CalendarClock, CheckCheck, ExternalLink, Plus, Search, TriangleAlert } from "@lucide/astro";
+import { CalendarClock, CheckCheck, ExternalLink, FilterX, Plus, Search, TriangleAlert } from "@lucide/astro";
 import InternalLayout from "../../../../layouts/InternalLayout.astro";
 import {
   CATEGORIES,
@@ -20,6 +20,8 @@ const params = Astro.url.searchParams;
 const q = (params.get("q") ?? "").trim();
 const stateFilter = params.get("state") ?? "active"; // active | overdue | due_soon | ok | cancelled | all
 const categoryFilter = params.get("category") ?? "";
+// "Active" is the default view, so only a different state counts as a filter.
+const hasFilters = q !== "" || categoryFilter !== "" || stateFilter !== "active";
 
 const { data, error: loadError } = await Astro.locals.supabase
   .from("renewals_overview")
@@ -112,6 +114,9 @@ const error = errorMessages[params.get("error") ?? ""];
             <option value="all" selected={stateFilter === "all"}>Todos</option>
           </select>
           <button type="submit" class="btn" data-variant="outline">Buscar</button>
+          {hasFilters && (
+            <a href="/internal/renewals" class="btn" data-variant="ghost"><FilterX /> Limpiar filtros</a>
+          )}
         </form>
       </header>
 
@@ -125,7 +130,10 @@ const error = errorMessages[params.get("error") ?? ""];
                 <a href="/internal/renewals/new" class="btn" data-size="sm"><Plus /> Cargar el primero</a>
               </>
             ) : (
-              <p>Ningún vencimiento coincide con los filtros.</p>
+              <>
+                <p>Ningún vencimiento coincide con los filtros.</p>
+                {hasFilters && <a href="/internal/renewals" class="btn" data-variant="outline" data-size="sm"><FilterX /> Limpiar filtros</a>}
+              </>
             )}
           </div>
         ) : (
