@@ -1,0 +1,24 @@
+---
+// The two screens of the reports area, as tabs: the reports themselves and the
+// items ("novedades") they are built from. One entry in the sidebar, two pages here.
+interface Props {
+  current: "reports" | "items";
+}
+const { current } = Astro.props;
+const tabs = [
+  { id: "reports", href: "/internal/reports", label: "Reportes" },
+  { id: "items", href: "/internal/items", label: "Novedades" },
+] as const;
+---
+
+<nav class="mb-6 flex gap-1 border-b print:hidden" aria-label="Secciones de reportes">
+  {tabs.map((tab) => (
+    <a
+      href={tab.href}
+      aria-current={tab.id === current ? "page" : undefined}
+      class={`-mb-px border-b-2 px-4 py-2 text-sm font-medium transition-colors ${tab.id === current ? "border-primary text-foreground" : "text-muted-foreground hover:text-foreground border-transparent"}`}
+    >
+      {tab.label}
+    </a>
+  ))}
+</nav>

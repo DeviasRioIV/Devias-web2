@@ -5,11 +5,15 @@
 //   3. the report itself (a sheet), editable in place.
 // A report is just a client + a period; the items are managed in "Novedades" (and can
 // also be added / imported from here).
-import { ArrowLeft, Pencil, Printer, Save, Trash2, TriangleAlert, EyeOff } from "@lucide/astro";
+import { ArrowLeft, CircleCheck, Eye, Mail, Pencil, Printer, Save, Send, Trash2, TriangleAlert, EyeOff } from "@lucide/astro";
 import AddItemForm from "../../../../components/Internal/AddItemForm.astro";
 import ImportPanel from "../../../../components/Internal/ImportPanel.astro";
 import KeepScroll from "../../../../components/Internal/KeepScroll.astro";
 import PeriodPicker from "../../../../components/Internal/PeriodPicker.astro";
+import { mailMode, siteBaseUrl } from "../../../../lib/internal/alerts/send";
+import { collectRecipients, sendReportToClient } from "../../../../lib/internal/reports/deliver";
+import { reportSubject } from "../../../../lib/internal/reports/emailTemplate";
+import { loadReportSnapshot } from "../../../../lib/internal/reports/loadSnapshot";
 import InternalLayout from "../../../../layouts/InternalLayout.astro";
 import { DEFAULT_BRAND_COLOR, firstIssue, formatDate, uuidSchema, type Client } from "../../../../lib/internal/clients";
 import { signedLogoUrls } from "../../../../lib/internal/clientLogo";
@@ -95,9 +99,63 @@ if (Astro.request.method === "POST") {
       return back("error", "server");
     }
     return back("ok", "section_renamed");
+  } else if (intent === "send_report" || intent === "send_test") {
+    const test = intent === "send_test";
+    const loaded = await loadReportSnapshot(supabase, id);
+    if (!loaded) return back("error", "not_found");
+    if (loaded.snapshot.itemCount === 0) return back("error", "empty_report");
+    let recipients: { email: string; name: string }[];
+    if (test) {
+      // A test goes only to whoever is signed in.
+      recipients = [{ email: me.email, name: me.full_name ?? "" }];
+    } else {
+      const { data: contactRows } = await supabase.from("client_contacts").select("id, name, email").eq("client_id", report.client_id);
+      const chosen = collectRecipients(form, contactRows ?? []);
+      if (!chosen.ok) return back("error", chosen.error);
+      recipients = chosen.recipients;
+    }
+    const subject = String(form.get("subject") ?? "").trim().slice(0, 300) || reportSubject(loaded.snapshot);
+    const outcome = await sendReportToClient({
+      supabase,
+      reportId: id,
+      snapshot: loaded.snapshot,
+      logoPath: loaded.logoPath,
+      recipients,
+      subject,
+      baseUrl: siteBaseUrl(Astro.url),
+      sentBy: me.id,
+      replyTo: me.email,
+      test,
+    });
+    if (outcome.kind === "skipped") return back("ok", "send_skipped");
+    if (outcome.sent === 0) return back("error", "send_failed");
+    if (test) return back("ok", "test_sent");
+    if (!outcome.recorded) return back("error", "send_not_recorded");
+    return back(outcome.failed > 0 ? "error" : "ok", outcome.failed > 0 ? "send_partial" : "sent");
+  } else if (intent === "mark_sent") {
+    // The client was told some other way (WhatsApp, a call, a PDF sent from elsewhere).
+    const loaded = await loadReportSnapshot(supabase, id);
+    if (!loaded) return back("error", "not_found");
+    const note = String(form.get("note") ?? "").trim().slice(0, 1000);
+    const { error } = await supabase.from("report_deliveries").insert({
+      report_id: id,
+      client_id: report.client_id,
+      channel: "manual",
+      subject: report.title,
+      recipients: [],
+      note: note || null,
+      snapshot: loaded.snapshot,
+      sent_by: me.id,
+    });
+    if (error) {
+      console.error("[internal/reports] mark sent failed:", error);
+      return back("error", "server");
+    }
+    return back("ok", "marked_sent");
   } else if (intent === "delete_report") {
     if (me.role !== "super_admin") return back("error", "forbidden");
     const { data, error } = await supabase.from("reports").delete().eq("id", id).select("id");
+    if (error?.code === "23503") return back("error", "has_deliveries"); // a report that was sent is kept
     if (error) {
       console.error("[internal/reports] delete failed:", error);
       return back("error", "server");
@@ -115,12 +173,42 @@ if (Astro.request.method === "POST") {
   }
 }
 
-const [{ items, failed: loadFailed }, outside, sections, logos] = await Promise.all([
+type Delivery = {
+  id: string;
+  channel: "email" | "manual";
+  subject: string;
+  note: string | null;
+  sent_at: string;
+  recipients: { email: string; name: string; status: "sent" | "failed" }[];
+  profiles: { full_name: string | null; email: string } | null;
+};
+type Contact = { id: string; name: string; email: string | null; role: string | null; receives_reports: boolean };
+
+const [{ items, failed: loadFailed }, outside, sections, logos, { data: contacts }, { data: deliveries }, { data: overview }] = await Promise.all([
   loadPeriodItems(supabase, report.client_id, period.start, period.end),
   countOutsidePeriod(supabase, report.client_id, period.start, period.end),
   sectionNames(supabase, report.client_id),
   signedLogoUrls(supabase, [client.logo_path]),
+  supabase
+    .from("client_contacts")
+    .select("id, name, email, role, receives_reports")
+    .eq("client_id", report.client_id)
+    .not("email", "is", null)
+    .order("receives_reports", { ascending: false })
+    .order("name")
+    .returns<Contact[]>(),
+  supabase
+    .from("report_deliveries")
+    .select("id, channel, subject, note, sent_at, recipients, profiles:sent_by(full_name, email)")
+    .eq("report_id", id)
+    .order("sent_at", { ascending: false })
+    .returns<Delivery[]>(),
+  supabase.from("reports_overview").select("changed_since_sent").eq("id", id).maybeSingle<{ changed_since_sent: boolean }>(),
 ]);
+const sentBefore = (deliveries ?? []).length > 0;
+const changedSinceSent = Boolean(overview?.changed_since_sent);
+const localMode = mailMode() === "preview";
+const defaultSubject = `${report.title} – ${periodLabel(period.start, period.end)}`; // same as reportSubject() of the snapshot
 const included = items.filter((i) => i.visibility === "included");
 const groups = groupBySection(included);
 const logoUrl = client.logo_path ? (logos.get(client.logo_path) ?? null) : null;
@@ -137,11 +225,23 @@ const okMessages: Record<string, string> = {
   item_excluded: "Ítem quitado del reporte. Podés volver a incluirlo en «Novedades de este período».",
   section_renamed: "Sección renombrada.",
   items_updated: "Selección guardada.",
+  sent: "Reporte enviado. Quedó registrado en «Envíos».",
+  test_sent: "Te mandamos una prueba a tu email. No se registró como enviado.",
+  marked_sent: "Marcado como comunicado al cliente.",
+  send_skipped: "Modo local: no se envió ningún mail de verdad (ALERTS_EMAIL_MODE=preview).",
 };
 const errorMessages: Record<string, string> = {
   ...ITEM_ERROR_MESSAGES,
   section_invalid: "El nombre de la sección no puede estar vacío.",
   forbidden: "Solo un super admin puede eliminar reportes.",
+  has_deliveries: "Este reporte ya se envió al cliente, así que se conserva. No se puede eliminar.",
+  empty_report: "El reporte no tiene novedades incluidas: no hay nada para enviar.",
+  no_recipients: "Marcá al menos un contacto o escribí un email.",
+  bad_email: "Uno de los emails escritos no es válido.",
+  too_many: "Demasiados destinatarios en un solo envío (máximo 20).",
+  send_failed: "No se pudo enviar el mail. Revisá la configuración de Resend e intentá de nuevo.",
+  send_partial: "Se envió a algunos, pero falló para otros. Mirá el detalle en «Envíos».",
+  send_not_recorded: "El mail salió, pero no pudimos registrarlo. No lo reenvíes sin avisar al equipo.",
 };
 const ok = okMessages[Astro.url.searchParams.get("ok") ?? ""];
 const flashError = errorMessages[Astro.url.searchParams.get("error") ?? ""];
@@ -152,7 +252,7 @@ const stateBadge = (v: string) =>
     : { label: "Quitada", className: "text-muted-foreground" };
 ---
 
-<InternalLayout title={report.title} toast={flashToasts(ok, flashError)}>
+<InternalLayout title={report.title} toast={flashToasts(ok, flashError)} wide>
   <div class="flex flex-col gap-6">
     <div class="print:hidden">
       <a href="/internal/reports" class="text-muted-foreground hover:text-foreground mb-2 inline-flex items-center gap-1 text-sm">
@@ -165,7 +265,19 @@ const stateBadge = (v: string) =>
             <a href={`/internal/clients/${client.id}`} class="hover:underline">{client.name}</a>{" · "}{label}{" · "}{included.length} {included.length === 1 ? "novedad" : "novedades"}
           </p>
         </div>
-        <button type="button" class="btn" onclick="window.print()"><Printer /> Imprimir / guardar PDF</button>
+        <div class="flex flex-wrap items-center gap-2">
+          {sentBefore && !changedSinceSent && (
+            <span class="badge" data-variant="secondary"><CircleCheck /> Enviado el {formatDate(deliveries![0].sent_at)}</span>
+          )}
+          {sentBefore && changedSinceSent && (
+            <span class="badge border-amber-500/60 text-amber-600 dark:text-amber-400" data-variant="outline" title="Hubo cambios después del último envío">
+              <TriangleAlert /> Cambios sin enviar
+            </span>
+          )}
+          {!sentBefore && <span class="badge" data-variant="outline">Sin enviar</span>}
+          <a href="#send" class="btn" data-variant="outline"><Send /> Enviar</a>
+          <button type="button" class="btn" data-variant="outline" onclick="window.print()"><Printer /> PDF</button>
+        </div>
       </div>
     </div>
 
@@ -181,6 +293,10 @@ const stateBadge = (v: string) =>
         <section>{formError}</section>
       </div>
     )}
+
+    <div class="grid gap-6 lg:grid-cols-[minmax(380px,31rem)_minmax(0,1fr)] lg:items-start">
+    <!-- LEFT: everything you can set. RIGHT: the report, always in view. -->
+    <div class="flex min-w-0 flex-col gap-6 print:hidden">
 
     <!-- 1. Period and wording -->
     <form method="post" class="card print:hidden">
@@ -272,8 +388,140 @@ const stateBadge = (v: string) =>
       </p>
     )}
 
+    <!-- 4. Send to the client -->
+    <form method="post" class="card print:hidden" id="send">
+      <header>
+        <h2>Enviar al cliente</h2>
+        <p>Cada contacto recibe su propio mail, con el reporte tal como está ahora a la derecha.</p>
+      </header>
+      <section class="flex flex-col gap-4">
+        {localMode && (
+          <div class="alert"><TriangleAlert /><section>Modo local: acá los envíos no salen de verdad. En producción sí.</section></div>
+        )}
+        {sentBefore && changedSinceSent && (
+          <div class="alert"><TriangleAlert /><section>Ya se envió, pero hubo cambios después. Si lo reenviás, llega la versión actual.</section></div>
+        )}
+        <fieldset class="flex flex-col gap-2">
+          <legend class="label mb-1">Quién lo recibe</legend>
+          {(contacts ?? []).length === 0 ? (
+            <p class="text-muted-foreground text-sm">
+              Este cliente no tiene contactos con email. <a class="underline" href={`/internal/clients/${client.id}`}>Cargalos en su ficha</a> o escribí uno abajo.
+            </p>
+          ) : (
+            <ul class="flex flex-col divide-y rounded-lg border">
+              {(contacts ?? []).map((c) => (
+                <li>
+                  <label class="hover:bg-accent/40 flex cursor-pointer items-start gap-3 p-3">
+                    <input type="checkbox" class="input mt-1" name="contact" value={c.id} checked={c.receives_reports} />
+                    <span class="min-w-0 grow">
+                      <span class="flex flex-wrap items-center gap-2">
+                        <span class="font-medium">{c.name}</span>
+                        {c.role && <span class="text-muted-foreground text-xs">{c.role}</span>}
+                        {c.receives_reports && <span class="badge" data-variant="secondary">Recibe reportes</span>}
+                      </span>
+                      <span class="text-muted-foreground block truncate text-xs">{c.email}</span>
+                    </span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+          )}
+        </fieldset>
+        <div class="field">
+          <label for="s-extra" class="label">Otros emails (opcional)</label>
+          <input id="s-extra" class="input" name="extra_emails" placeholder="separados por coma o espacio" autocomplete="off" />
+        </div>
+        <div class="field">
+          <label for="s-subject" class="label">Asunto</label>
+          <input id="s-subject" class="input" name="subject" maxlength="300" value={defaultSubject} />
+        </div>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <p class="text-muted-foreground text-xs">Las respuestas del cliente te llegan a {me.email}.</p>
+          <a href={`/internal/reports/${id}/email`} target="_blank" rel="noopener" class="btn" data-variant="ghost" data-size="sm"><Eye /> Ver el mail</a>
+        </div>
+      </section>
+      {/* The harmless button goes FIRST in the DOM: Enter inside a field triggers the first submit. */}
+      <footer class="flex flex-row-reverse flex-wrap items-center justify-between gap-2">
+        <button type="submit" name="intent" value="send_test" class="btn" data-variant="outline"><Mail /> Mandarme una prueba</button>
+        <button
+          type="submit"
+          name="intent"
+          value="send_report"
+          class="btn"
+          disabled={included.length === 0}
+          onclick="return confirm('¿Enviar el reporte a los contactos marcados? No se puede deshacer.')"
+        ><Send /> Enviar al cliente</button>
+      </footer>
+    </form>
+
+    <!-- 5. Deliveries -->
+    <div class="card print:hidden" id="deliveries">
+      <header>
+        <h2>Envíos</h2>
+        <p>Cada vez que el cliente recibió este reporte, por mail o por otro medio.</p>
+      </header>
+      <section class="flex flex-col gap-4">
+        {(deliveries ?? []).length === 0 ? (
+          <p class="text-muted-foreground text-sm">Todavía no se comunicó al cliente.</p>
+        ) : (
+          <ul class="flex flex-col divide-y rounded-lg border">
+            {(deliveries ?? []).map((d) => (
+              <li class="flex flex-col gap-1 p-3 text-sm">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <span class="font-medium">{d.channel === "email" ? "Por mail" : "Comunicado por otro medio"}</span>
+                  <span class="text-muted-foreground text-xs">{formatDate(d.sent_at)} · {d.profiles?.full_name || d.profiles?.email || "—"}</span>
+                </div>
+                {d.note && <p class="text-muted-foreground">{d.note}</p>}
+                {d.recipients.length > 0 && (
+                  <ul class="text-xs">
+                    {d.recipients.map((r) => (
+                      <li class={r.status === "failed" ? "text-destructive" : "text-muted-foreground"}>
+                        {r.status === "sent" ? "✓" : "✕ falló:"} {r.name ? `${r.name} · ` : ""}{r.email}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+        <form method="post" class="flex flex-col gap-2 border-t pt-4">
+          <input type="hidden" name="intent" value="mark_sent" />
+          <label for="m-note" class="label">¿Se lo comunicaste por otro medio?</label>
+          <div class="flex flex-wrap gap-2">
+            <input id="m-note" class="input min-w-48 grow" name="note" maxlength="1000" placeholder="Por ejemplo: se lo mandé por WhatsApp" />
+            <button type="submit" class="btn" data-variant="outline">Marcar como comunicado</button>
+          </div>
+        </form>
+      </section>
+    </div>
+
+    {me.role === "super_admin" && (
+      <div class="card print:hidden" data-variant="destructive">
+        <header>
+          <h2>Eliminar reporte</h2>
+          <p>Borra el reporte, no sus novedades: siguen en el cliente y podés armar otro reporte con ellas.</p>
+        </header>
+        <footer>
+          <form method="post" onsubmit="return confirm('¿Eliminar este reporte? Las novedades del cliente se conservan.')">
+            <input type="hidden" name="intent" value="delete_report" />
+            <button type="submit" class="btn" data-variant="destructive"><Trash2 /> Eliminar reporte</button>
+          </form>
+        </footer>
+      </div>
+    )}
+
+    <p class="text-muted-foreground  text-xs print:hidden">
+      Para guardar el PDF: «Imprimir / guardar PDF», elegí «Guardar como PDF» y activá «Gráficos de fondo». Creado el {formatDate(report.created_at)}.
+    </p>
+
+    </div>
+
+    <!-- RIGHT: the report. It stays on screen while the left column scrolls. -->
+    <div class="min-w-0 lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto print:static print:max-h-none print:overflow-visible">
+      <p class="text-muted-foreground mb-2 text-xs print:hidden">Vista previa. Los cambios se ven acá apenas los guardás.</p>
     <!-- 3. THE REPORT: this sheet is what the client receives -->
-    <article class="report-paper mx-auto w-full max-w-3xl rounded-xl border p-8 shadow-sm" style={`--paper-accent: ${accent}`}>
+    <article class="report-paper mx-auto w-full max-w-3xl rounded-xl border p-6 shadow-sm lg:p-8" style={`--paper-accent: ${accent}`}>
       <div class="flex items-center justify-between gap-4">
         {logoUrl ? (
           <img src={logoUrl} alt={client.name} class="max-h-14 w-auto max-w-[220px] object-contain" />
@@ -351,25 +599,9 @@ const stateBadge = (v: string) =>
 
       {report.closing && <p class="mt-10 whitespace-pre-line">{report.closing}</p>}
     </article>
+    </div>
+    </div>
 
-    <p class="text-muted-foreground text-center text-xs print:hidden">
-      Para guardar el PDF: «Imprimir / guardar PDF», elegí «Guardar como PDF» y activá «Gráficos de fondo». Creado el {formatDate(report.created_at)}.
-    </p>
-
-    {me.role === "super_admin" && (
-      <div class="card print:hidden" data-variant="destructive">
-        <header>
-          <h2>Eliminar reporte</h2>
-          <p>Borra el reporte, no sus novedades: siguen en el cliente y podés armar otro reporte con ellas.</p>
-        </header>
-        <footer>
-          <form method="post" onsubmit="return confirm('¿Eliminar este reporte? Las novedades del cliente se conservan.')">
-            <input type="hidden" name="intent" value="delete_report" />
-            <button type="submit" class="btn" data-variant="destructive"><Trash2 /> Eliminar reporte</button>
-          </form>
-        </footer>
-      </div>
-    )}
   </div>
   <KeepScroll />
 </InternalLayout>

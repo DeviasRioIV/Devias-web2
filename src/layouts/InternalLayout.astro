@@ -1,6 +1,6 @@
 ---
 // Admin shell: sidebar on the left, content on the right.
-import { Building2, CalendarClock, FileText, LayoutDashboard, ListChecks, LogOut, Menu, Users } from "@lucide/astro";
+import { Building2, CalendarClock, FileText, LayoutDashboard, LogOut, Menu, Users } from "@lucide/astro";
 import ThemeToggle from "../components/Internal/ThemeToggle.astro";
 import Toaster from "../components/Internal/Toaster.astro";
 import type { ToastMessage } from "../components/Internal/Toaster.astro";
@@ -10,8 +10,10 @@ interface Props {
   title?: string;
   /** Shown as a toast when the page loads (result of the action that redirected here). */
   toast?: ToastMessage | ToastMessage[];
+  /** Wider content area, for screens with two columns (the report editor). */
+  wide?: boolean;
 }
-const { title = "Panel interno", toast } = Astro.props;
+const { title = "Panel interno", toast, wide = false } = Astro.props;
 const profile = Astro.locals.profile;
 
 // Renewals that need attention (overdue / due soon), for the badge in the menu.
@@ -30,17 +32,34 @@ const attentionCount = overdueCount + dueSoonCount;
 // Pages are physically under /es (see src/middleware.ts); compare public paths.
 const pathname = Astro.url.pathname.replace(/^\/es(?=\/internal)/, "");
 
-const nav = [
-  { href: "/internal", label: "Inicio", icon: LayoutDashboard, superAdminOnly: false },
-  { href: "/internal/clients", label: "Clientes", icon: Building2, superAdminOnly: false },
-  { href: "/internal/items", label: "Novedades", icon: ListChecks, superAdminOnly: false },
-  { href: "/internal/reports", label: "Reportes", icon: FileText, superAdminOnly: false },
-  { href: "/internal/renewals", label: "Vencimientos", icon: CalendarClock, superAdminOnly: false },
-  { href: "/internal/users", label: "Usuarios", icon: Users, superAdminOnly: true },
-].filter((item) => !item.superAdminOnly || profile?.role === "super_admin");
+// The menu is grouped by area. "Reportes" is ONE entry: its two screens (Reportes and
+// Novedades) are tabs inside it, so it stays active on both (`also`).
+const sections = [
+  {
+    id: "general",
+    label: "General",
+    items: [
+      { href: "/internal", label: "Inicio", icon: LayoutDashboard, also: [] as string[] },
+      { href: "/internal/clients", label: "Clientes", icon: Building2, also: [] as string[] },
+    ],
+  },
+  {
+    id: "tools",
+    label: "Herramientas",
+    items: [
+      { href: "/internal/reports", label: "Reportes", icon: FileText, also: ["/internal/items"] },
+      { href: "/internal/renewals", label: "Vencimientos", icon: CalendarClock, also: [] as string[] },
+    ],
+  },
+  ...(profile?.role === "super_admin"
+    ? [{ id: "admin", label: "Administración", items: [{ href: "/internal/users", label: "Usuarios", icon: Users, also: [] as string[] }] }]
+    : []),
+];
 
-const isActive = (href: string) =>
-  href === "/internal" ? pathname === "/internal" || pathname === "/internal/" : pathname.startsWith(href);
+const isActive = (item: { href: string; also: string[] }) =>
+  item.href === "/internal"
+    ? pathname === "/internal" || pathname === "/internal/"
+    : [item.href, ...item.also].some((href) => pathname.startsWith(href));
 
 const displayName = profile?.full_name || profile?.email || "";
 const initials = displayName.slice(0, 2).toUpperCase();
@@ -58,12 +77,13 @@ const roleLabel = profile?.role === "super_admin" ? "Super admin" : "Admin";
       </header>
 
       <section class="scrollbar scrollbar-thin">
-        <div role="group" aria-labelledby="nav-main-label">
-          <h3 id="nav-main-label">Menú</h3>
+        {sections.map((section) => (
+        <div role="group" aria-labelledby={`nav-${section.id}-label`}>
+          <h3 id={`nav-${section.id}-label`}>{section.label}</h3>
           <ul>
-            {nav.map((item) => (
+            {section.items.map((item) => (
               <li>
-                <a href={item.href} aria-current={isActive(item.href) ? "page" : undefined}>
+                <a href={item.href} aria-current={isActive(item) ? "page" : undefined}>
                   <item.icon />
                   <span>{item.label}</span>
                   {item.href === "/internal/renewals" && attentionCount > 0 && (
@@ -80,6 +100,7 @@ const roleLabel = profile?.role === "super_admin" ? "Super admin" : "Admin";
             ))}
           </ul>
         </div>
+        ))}
       </section>
 
       <footer class="flex flex-col gap-2">
@@ -119,7 +140,7 @@ const roleLabel = profile?.role === "super_admin" ? "Super admin" : "Admin";
       </button>
       <span class="font-medium">{title}</span>
     </div>
-    <div class="mx-auto w-full max-w-5xl p-4 md:p-8 print:max-w-none print:p-0">
+    <div class={`mx-auto w-full p-4 md:p-8 print:max-w-none print:p-0 ${wide ? "max-w-[1700px]" : "max-w-5xl"}`}>
       <slot />
     </div>
   </main>
