@@ -5,6 +5,7 @@
 import { ArrowLeft, Bell, Mail, Save, Send, TriangleAlert } from "@lucide/astro";
 import RecipientsPicker from "../../../../components/Internal/RecipientsPicker.astro";
 import InternalLayout from "../../../../layouts/InternalLayout.astro";
+import type { ToastMessage } from "../../../../components/Internal/Toaster.astro";
 import { renderDigestEmail } from "../../../../lib/internal/alerts/emailTemplate";
 import { buildPlan, milestoneLabel, type Plan } from "../../../../lib/internal/alerts/plan";
 import { buildPreviewDigest } from "../../../../lib/internal/alerts/preview";
@@ -89,14 +90,21 @@ const [general, { data: renewals }, { data: lastRun }] = await Promise.all([
 ]);
 const uncovered = (renewals ?? []).filter((r) => !r.has_recipients);
 
-const ok = Astro.url.searchParams.get("ok") === "saved" ? "Lista general guardada." : undefined;
-const error = formError ?? (Astro.url.searchParams.get("error") === "server" ? "Ocurrió un error. Intentá de nuevo." : undefined);
+const query = Astro.url.searchParams;
+// The result of "Guardar lista general" (it redirects here) is shown as a toast.
+const toast: ToastMessage | undefined =
+  query.get("ok") === "saved"
+    ? { category: "success", title: "Lista general guardada", description: "Se aplica a los próximos avisos." }
+    : query.get("error") === "server"
+      ? { category: "error", title: "No pudimos guardar", description: "Ocurrió un error. Intentá de nuevo." }
+      : undefined;
+const error = formError;
 const fmtDateTime = (iso: string) =>
   new Date(iso).toLocaleString("es-AR", { dateStyle: "medium", timeStyle: "short", timeZone: "America/Argentina/Buenos_Aires" });
 const previewSrc = `/internal/renewals/alerts/preview${previewAs === "external" ? "?as=external" : ""}`;
 ---
 
-<InternalLayout title="Avisos de vencimientos">
+<InternalLayout title="Avisos de vencimientos" toast={toast}>
   <div class="flex flex-col gap-6">
     <div>
       <a href="/internal/renewals" class="text-muted-foreground hover:text-foreground mb-2 inline-flex items-center gap-1 text-sm">
@@ -116,7 +124,6 @@ const previewSrc = `/internal/renewals/alerts/preview${previewAs === "external" 
       </div>
     )}
 
-    {ok && <div class="alert"><section>{ok}</section></div>}
     {error && (
       <div class="alert" data-variant="destructive">
         <TriangleAlert />

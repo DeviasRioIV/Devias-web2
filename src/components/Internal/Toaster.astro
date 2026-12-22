@@ -1,0 +1,49 @@
+---
+// Toast notifications for the panel (Basecoat's toaster). Mounted once in the
+// layout. A page can pass `toast` to show one when it loads (e.g. the result of
+// the action that just redirected here); scripts can call `window.toast({...})`.
+//
+// The ?ok= / ?error= params that carried the message are removed from the URL
+// after showing it, so reloading the page doesn't show it again.
+export interface ToastMessage {
+  category?: "success" | "error" | "warning" | "info";
+  title: string;
+  description?: string;
+  /** ms; 0 = Basecoat's default (3 s, 5 s for errors). -1 not supported: keep errors short and clear. */
+  duration?: number;
+}
+
+interface Props {
+  toast?: ToastMessage;
+}
+const { toast } = Astro.props;
+---
+
+<div id="toaster" class="toaster" data-align="end" data-toast={toast ? JSON.stringify(toast) : undefined}></div>
+
+<script>
+  type Config = { category?: string; title: string; description?: string; duration?: number };
+  type Toaster = HTMLElement & { toast?: (config: Config) => HTMLElement };
+
+  const toaster = document.getElementById("toaster") as Toaster | null;
+
+  // Basecoat attaches `toaster.toast` when it initialises (after DOMContentLoaded).
+  const whenReady = (fn: () => void) => {
+    if (toaster?.toast) return fn();
+    toaster?.addEventListener("basecoat:initialized", fn, { once: true });
+  };
+
+  (window as unknown as { toast: (config: Config) => void }).toast = (config) =>
+    whenReady(() => toaster!.toast!(config));
+
+  const initial = toaster?.dataset.toast;
+  if (initial) {
+    (window as unknown as { toast: (config: Config) => void }).toast(JSON.parse(initial) as Config);
+    const url = new URL(location.href);
+    if (url.searchParams.has("ok") || url.searchParams.has("error")) {
+      url.searchParams.delete("ok");
+      url.searchParams.delete("error");
+      history.replaceState(history.state, "", url);
+    }
+  }
+</script>
