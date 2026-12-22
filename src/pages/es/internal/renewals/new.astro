@@ -1,0 +1,69 @@
+---
+// Create a renewal. Posts to itself; on success goes to its page, on a validation
+// error re-renders with what the user typed. `?client=<id>` preselects a client
+// (the link from the client's page).
+import { ArrowLeft, Save, TriangleAlert } from "@lucide/astro";
+import RenewalFields from "../../../../components/Internal/RenewalFields.astro";
+import InternalLayout from "../../../../layouts/InternalLayout.astro";
+import {
+  firstIssue,
+  parseRenewalForm,
+  renewalFormValues,
+  uuidSchema,
+  type RenewalFormValues,
+} from "../../../../lib/internal/renewals";
+
+export const prerender = false;
+
+const supabase = Astro.locals.supabase;
+const { data: clients } = await supabase.from("clients").select("id, name, archived_at").is("archived_at", null).order("name");
+
+let values: Partial<RenewalFormValues> = {};
+const preselected = uuidSchema.safeParse(Astro.url.searchParams.get("client"));
+if (preselected.success && clients?.some((c) => c.id === preselected.data)) values.client_id = preselected.data;
+let error: string | undefined;
+
+if (Astro.request.method === "POST") {
+  const form = await Astro.request.formData();
+  const parsed = parseRenewalForm(form);
+  values = renewalFormValues(form);
+
+  if (!parsed.success) {
+    error = firstIssue(parsed.error);
+  } else {
+    const { data, error: dbError } = await supabase.from("renewals").insert(parsed.data).select("id").single();
+    if (data) return Astro.redirect(`/internal/renewals/${data.id}?ok=created`);
+    console.error("[internal/renewals] create failed:", dbError);
+    error = "No pudimos crear el vencimiento. Intentá de nuevo.";
+  }
+}
+---
+
+<InternalLayout title="Nuevo vencimiento">
+  <div class="flex flex-col gap-6">
+    <div>
+      <a href="/internal/renewals" class="text-muted-foreground hover:text-foreground mb-2 inline-flex items-center gap-1 text-sm">
+        <ArrowLeft class="size-4" /> Vencimientos
+      </a>
+      <h1 class="text-2xl font-semibold">Nuevo vencimiento</h1>
+      <p class="text-muted-foreground">Al elegir la categoría se completa el período y el aviso habituales; podés cambiarlos.</p>
+    </div>
+
+    {error && (
+      <div class="alert" data-variant="destructive">
+        <TriangleAlert />
+        <section>{error}</section>
+      </div>
+    )}
+
+    <form method="post" class="card">
+      <section>
+        <RenewalFields values={values} clients={clients ?? []} autofill />
+      </section>
+      <footer class="flex justify-end gap-2">
+        <a href="/internal/renewals" class="btn" data-variant="outline">Cancelar</a>
+        <button type="submit" class="btn"><Save /> Crear vencimiento</button>
+      </footer>
+    </form>
+  </div>
+</InternalLayout>

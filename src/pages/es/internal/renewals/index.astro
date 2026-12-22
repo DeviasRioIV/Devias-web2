@@ -1,0 +1,192 @@
+---
+// Renewals list: counters by state, filters, and a quick "Renovar" per row.
+import { CalendarClock, Plus, RefreshCw, Search, TriangleAlert } from "@lucide/astro";
+import InternalLayout from "../../../../layouts/InternalLayout.astro";
+import {
+  CATEGORIES,
+  STATE_META,
+  categoryLabel,
+  formatDay,
+  periodLabel,
+  relativeDays,
+  type AlertState,
+  type Renewal,
+} from "../../../../lib/internal/renewals";
+
+export const prerender = false;
+
+const params = Astro.url.searchParams;
+const q = (params.get("q") ?? "").trim();
+const stateFilter = params.get("state") ?? "active"; // active | overdue | due_soon | ok | cancelled | all
+const categoryFilter = params.get("category") ?? "";
+
+const { data, error: loadError } = await Astro.locals.supabase
+  .from("renewals_overview")
+  .select("*")
+  .order("due_on")
+  .returns<Renewal[]>();
+
+const all = data ?? [];
+const count = (s: AlertState) => all.filter((r) => r.alert_state === s).length;
+const needle = q.toLowerCase();
+
+const rows = all
+  .filter((r) => {
+    if (stateFilter === "all") return true;
+    if (stateFilter === "active") return r.alert_state !== "cancelled";
+    return r.alert_state === stateFilter;
+  })
+  .filter((r) => !categoryFilter || r.category === categoryFilter)
+  .filter((r) => !needle || [r.name, r.provider, r.client_name].some((v) => v?.toLowerCase().includes(needle)));
+
+const summary: { state: AlertState; hint: string }[] = [
+  { state: "overdue", hint: "Hay que renovarlos ya" },
+  { state: "due_soon", hint: "Dentro de su ventana de aviso" },
+  { state: "ok", hint: "Sin urgencia" },
+];
+const tabUrl = (state: string) => {
+  const u = new URLSearchParams(params);
+  u.set("state", state);
+  return `?${u}`;
+};
+
+const okMessages: Record<string, string> = { renewed: "Vencimiento renovado.", deleted: "Vencimiento eliminado." };
+const errorMessages: Record<string, string> = {
+  not_found: "No encontramos ese vencimiento.",
+  renew_failed: "No pudimos renovarlo. Revisá que no esté cancelado e intentá de nuevo.",
+};
+const ok = okMessages[params.get("ok") ?? ""];
+const error = errorMessages[params.get("error") ?? ""];
+---
+
+<InternalLayout title="Vencimientos">
+  <div class="flex flex-col gap-6">
+    <div class="flex flex-wrap items-start justify-between gap-3">
+      <div>
+        <h1 class="text-2xl font-semibold">Vencimientos</h1>
+        <p class="text-muted-foreground">Dominios, hosting, certificados y licencias que hay que renovar.</p>
+      </div>
+      <a href="/internal/renewals/new" class="btn"><Plus /> Nuevo vencimiento</a>
+    </div>
+
+    {ok && <div class="alert"><section>{ok}</section></div>}
+    {(error || loadError) && (
+      <div class="alert" data-variant="destructive">
+        <TriangleAlert />
+        <section>{error ?? "No pudimos cargar los vencimientos. Intentá de nuevo."}</section>
+      </div>
+    )}
+
+    <div class="grid gap-3 sm:grid-cols-3">
+      {summary.map(({ state, hint }) => (
+        <a href={tabUrl(state)} class="card hover:bg-accent/40 transition-colors" aria-current={stateFilter === state ? "true" : undefined}>
+          <section class="flex items-center justify-between gap-3">
+            <div>
+              <p class="text-muted-foreground text-sm">{STATE_META[state].label}</p>
+              <p class="text-3xl font-semibold">{count(state)}</p>
+            </div>
+            <p class="text-muted-foreground max-w-[11rem] text-right text-xs">{hint}</p>
+          </section>
+        </a>
+      ))}
+    </div>
+
+    <div class="card">
+      <header>
+        <form method="get" class="flex flex-col gap-3 lg:flex-row lg:items-center">
+          <div class="relative grow">
+            <Search class="text-muted-foreground pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2" />
+            <input class="input pl-9" type="search" name="q" value={q} placeholder="Buscar por nombre, proveedor o cliente" aria-label="Buscar vencimientos" />
+          </div>
+          <select class="select lg:w-48" name="category" aria-label="Categoría" onchange="this.form.requestSubmit()">
+            <option value="">Todas las categorías</option>
+            {CATEGORIES.map((c) => <option value={c.value} selected={categoryFilter === c.value}>{c.label}</option>)}
+          </select>
+          <select class="select lg:w-48" name="state" aria-label="Estado" onchange="this.form.requestSubmit()">
+            <option value="active" selected={stateFilter === "active"}>Activos</option>
+            <option value="overdue" selected={stateFilter === "overdue"}>Vencidos</option>
+            <option value="due_soon" selected={stateFilter === "due_soon"}>Por vencer</option>
+            <option value="ok" selected={stateFilter === "ok"}>Al día</option>
+            <option value="cancelled" selected={stateFilter === "cancelled"}>Cancelados</option>
+            <option value="all" selected={stateFilter === "all"}>Todos</option>
+          </select>
+          <button type="submit" class="btn" data-variant="outline">Buscar</button>
+        </form>
+      </header>
+
+      <section>
+        {rows.length === 0 ? (
+          <div class="text-muted-foreground flex flex-col items-center gap-2 py-10 text-center">
+            <CalendarClock class="size-8" />
+            {all.length === 0 ? (
+              <>
+                <p>Todavía no hay vencimientos cargados.</p>
+                <a href="/internal/renewals/new" class="btn" data-size="sm"><Plus /> Cargar el primero</a>
+              </>
+            ) : (
+              <p>Ningún vencimiento coincide con los filtros.</p>
+            )}
+          </div>
+        ) : (
+          <div class="table-container">
+            <table class="table">
+              <thead>
+                <tr>
+                  <th>Vencimiento</th>
+                  <th>Cliente</th>
+                  <th>Vence</th>
+                  <th>Estado</th>
+                  <th><span class="sr-only">Acciones</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((r) => {
+                  const meta = STATE_META[r.alert_state];
+                  return (
+                    <tr class={r.alert_state === "cancelled" ? "opacity-60" : undefined}>
+                      <td>
+                        <a href={`/internal/renewals/${r.id}`} class="font-medium hover:underline">{r.name}</a>
+                        <div class="text-muted-foreground text-xs">
+                          {categoryLabel(r.category)}{r.provider ? ` · ${r.provider}` : ""} · {periodLabel(r.period_count, r.period_unit).toLowerCase()}
+                        </div>
+                      </td>
+                      <td>
+                        {r.client_id ? (
+                          <a href={`/internal/clients/${r.client_id}`} class="hover:underline">{r.client_name}</a>
+                        ) : (
+                          <span class="text-muted-foreground">Interno</span>
+                        )}
+                      </td>
+                      <td>
+                        <div>{formatDay(r.due_on)}</div>
+                        {r.alert_state !== "cancelled" && <div class="text-muted-foreground text-xs">{relativeDays(r.days_remaining)}</div>}
+                      </td>
+                      <td><span class={`badge ${meta.badgeClass}`} data-variant={meta.variant}>{meta.label}</span></td>
+                      <td class="text-right">
+                        {r.alert_state !== "cancelled" && (
+                          <form method="post" action={`/internal/renewals/${r.id}`} data-confirm={`¿Renovar ${r.name}? El vencimiento avanza un período.`}>
+                            <input type="hidden" name="intent" value="renew" />
+                            <input type="hidden" name="return" value="list" />
+                            <button type="submit" class="btn" data-variant="outline" data-size="sm"><RefreshCw /> Renovar</button>
+                          </form>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+    </div>
+  </div>
+
+  <script>
+    document.querySelectorAll<HTMLFormElement>("form[data-confirm]").forEach((form) => {
+      form.addEventListener("submit", (event) => {
+        if (!confirm(form.dataset.confirm ?? "¿Seguro?")) event.preventDefault();
+      });
+    });
+  </script>
+</InternalLayout>

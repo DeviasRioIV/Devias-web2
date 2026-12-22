@@ -15,6 +15,13 @@ import {
   signedLogoUrls,
 } from "../../../../lib/internal/clientLogo";
 import {
+  STATE_META,
+  categoryLabel,
+  formatDay,
+  relativeDays,
+  type Renewal,
+} from "../../../../lib/internal/renewals";
+import {
   DEFAULT_BRAND_COLOR,
   clientFormValues,
   firstIssue,
@@ -133,9 +140,10 @@ if (Astro.request.method === "POST") {
   }
 }
 
-const [{ data: client }, { data: contacts }] = await Promise.all([
+const [{ data: client }, { data: contacts }, { data: renewals }] = await Promise.all([
   supabase.from("clients").select("*").eq("id", clientId).maybeSingle<Client>(),
   supabase.from("client_contacts").select("*").eq("client_id", clientId).order("created_at").returns<ClientContact[]>(),
+  supabase.from("renewals_overview").select("*").eq("client_id", clientId).neq("alert_state", "cancelled").order("due_on").returns<Renewal[]>(),
 ]);
 if (!client) return Astro.redirect("/internal/clients?error=not_found");
 const logoUrl = client.logo_path ? ((await signedLogoUrls(supabase, [client.logo_path])).get(client.logo_path) ?? null) : null;
@@ -248,6 +256,35 @@ const list = contacts ?? [];
               <button type="submit" class="btn" data-variant="outline" data-size="sm"><ImageOff /> Quitar logo</button>
             </form>
           )}
+        </div>
+      </section>
+    </div>
+
+    <div class="card">
+      <header>
+        <h2>Vencimientos</h2>
+        <p>Dominios, hosting y licencias de este cliente que siguen activos.</p>
+      </header>
+      <section class="flex flex-col gap-3">
+        {(renewals ?? []).length === 0 ? (
+          <p class="text-muted-foreground text-sm">No tiene vencimientos activos.</p>
+        ) : (
+          <ul class="flex flex-col divide-y rounded-lg border">
+            {(renewals ?? []).map((r) => (
+              <li>
+                <a href={`/internal/renewals/${r.id}`} class="hover:bg-accent/40 flex flex-wrap items-center justify-between gap-2 p-3">
+                  <span class="min-w-0">
+                    <span class="block truncate font-medium">{r.name}</span>
+                    <span class="text-muted-foreground text-xs">{categoryLabel(r.category)} · vence {formatDay(r.due_on)} ({relativeDays(r.days_remaining)})</span>
+                  </span>
+                  <span class={`badge ${STATE_META[r.alert_state].badgeClass}`} data-variant={STATE_META[r.alert_state].variant}>{STATE_META[r.alert_state].label}</span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        )}
+        <div>
+          <a href={`/internal/renewals/new?client=${client.id}`} class="btn" data-variant="outline" data-size="sm">Agregar vencimiento</a>
         </div>
       </section>
     </div>
