@@ -2,6 +2,7 @@
 // Renewals list: counters by state, filters, and a quick "Renovar" per row.
 import { Bell, CalendarClock, CheckCheck, ExternalLink, FilterX, Plus, Search, TriangleAlert } from "@lucide/astro";
 import InternalLayout from "../../../../layouts/InternalLayout.astro";
+import { flashToasts } from "../../../../lib/internal/flash";
 import {
   CATEGORIES,
   STATE_META,
@@ -63,7 +64,7 @@ const ok = okMessages[params.get("ok") ?? ""];
 const error = errorMessages[params.get("error") ?? ""];
 ---
 
-<InternalLayout title="Vencimientos">
+<InternalLayout title="Vencimientos" toast={flashToasts(ok, error)}>
   <div class="flex flex-col gap-6">
     <div class="flex flex-wrap items-start justify-between gap-3">
       <div>
@@ -76,11 +77,10 @@ const error = errorMessages[params.get("error") ?? ""];
       </div>
     </div>
 
-    {ok && <div class="alert"><section>{ok}</section></div>}
-    {(error || loadError) && (
+    {loadError && (
       <div class="alert" data-variant="destructive">
         <TriangleAlert />
-        <section>{error ?? "No pudimos cargar los vencimientos. Intentá de nuevo."}</section>
+        <section>No pudimos cargar los vencimientos. Intentá de nuevo.</section>
       </div>
     )}
     {uncovered > 0 && (

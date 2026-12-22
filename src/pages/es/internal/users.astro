@@ -5,9 +5,10 @@
 // Plain HTML forms posting back to this page (POST → redirect → GET), so it
 // needs no client-side framework. Astro rejects cross-site form posts
 // (security.checkOrigin), which is the CSRF protection here.
-import { TriangleAlert, Trash2, Send } from "@lucide/astro";
+import { Trash2, Send } from "@lucide/astro";
 import { z } from "zod";
 import InternalLayout from "../../../layouts/InternalLayout.astro";
+import { flashToasts } from "../../../lib/internal/flash";
 import { sendInvitationEmail } from "../../../lib/internal/invitationEmail";
 import { createAdminClient, type Role } from "../../../lib/internal/supabase";
 
@@ -146,22 +147,12 @@ const roles: { value: Role; label: string }[] = [
 const fmt = (iso: string) => new Date(iso).toLocaleDateString("es-AR", { day: "numeric", month: "short", year: "numeric" });
 ---
 
-<InternalLayout title="Usuarios">
+<InternalLayout title="Usuarios" toast={flashToasts(ok, error)}>
   <div class="flex flex-col gap-6">
     <div>
       <h1 class="text-2xl font-semibold">Usuarios</h1>
       <p class="text-muted-foreground">Quién puede entrar al panel y con qué rol.</p>
     </div>
-
-    {ok && (
-      <div class="alert"><section>{ok}</section></div>
-    )}
-    {error && (
-      <div class="alert" data-variant="destructive">
-        <TriangleAlert />
-        <section>{error}</section>
-      </div>
-    )}
 
     <div class="card">
       <header>

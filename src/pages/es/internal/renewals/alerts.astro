@@ -5,6 +5,7 @@
 import { ArrowLeft, Bell, Mail, Save, Send, TriangleAlert } from "@lucide/astro";
 import RecipientsPicker from "../../../../components/Internal/RecipientsPicker.astro";
 import InternalLayout from "../../../../layouts/InternalLayout.astro";
+import type { ToastMessage } from "../../../../components/Internal/Toaster.astro";
 import { renderDigestEmail } from "../../../../lib/internal/alerts/emailTemplate";
 import { buildPlan, milestoneLabel, type Plan } from "../../../../lib/internal/alerts/plan";
 import { buildPreviewDigest } from "../../../../lib/internal/alerts/preview";
@@ -33,7 +34,7 @@ const previewAs = Astro.url.searchParams.get("as") === "external" ? "external" :
 let formRecipients: RecipientsValue | undefined;
 let formError: string | undefined;
 let simulation: Plan | undefined;
-let testResult: { kind: "sent" | "preview" | "error"; message: string } | undefined;
+let actionToast: ToastMessage | undefined; // result of "Simular" / "Mandarme una prueba"
 
 const members = await loadMembers(supabase);
 
@@ -60,7 +61,7 @@ if (Astro.request.method === "POST") {
       });
     } catch (err) {
       console.error("[internal/alerts] simulation failed:", err);
-      formError = "No pudimos simular el envío. Intentá de nuevo.";
+      actionToast = { category: "error", title: "No pudimos simular el envío", description: "Intentá de nuevo." };
     }
   } else if (intent === "send_test") {
     // A test goes only to the person who pressed the button, and is not logged.
@@ -72,12 +73,17 @@ if (Astro.request.method === "POST") {
     });
     const mail = renderDigestEmail(input);
     if (mode === "preview") {
-      testResult = { kind: "preview", message: "Modo local: no se envió ningún mail. Mirá la vista previa de abajo, que es exactamente lo que habría llegado." };
+      actionToast = {
+        category: "info",
+        title: "Modo local: no se envió ningún mail",
+        description: "La vista previa es exactamente lo que habría llegado.",
+        duration: 6000,
+      };
     } else {
       const result = await sendMail({ to: me.email, ...mail }, mode);
-      testResult = result.ok
-        ? { kind: "sent", message: `Te mandamos un mail de prueba a ${me.email}. Si no lo ves en unos minutos, revisá spam.` }
-        : { kind: "error", message: `No pudimos enviar la prueba: ${result.error}` };
+      actionToast = result.ok
+        ? { category: "success", title: "Mail de prueba enviado", description: `Te lo mandamos a ${me.email}. Si no lo ves en unos minutos, revisá spam.`, duration: 7000 }
+        : { category: "error", title: "No pudimos enviar la prueba", description: result.error, duration: 8000 };
     }
   }
 }
@@ -89,14 +95,24 @@ const [general, { data: renewals }, { data: lastRun }] = await Promise.all([
 ]);
 const uncovered = (renewals ?? []).filter((r) => !r.has_recipients);
 
-const ok = Astro.url.searchParams.get("ok") === "saved" ? "Lista general guardada." : undefined;
-const error = formError ?? (Astro.url.searchParams.get("error") === "server" ? "Ocurrió un error. Intentá de nuevo." : undefined);
+const query = Astro.url.searchParams;
+// The result of "Guardar lista general" (it redirects here) is shown as a toast.
+const toast: ToastMessage[] = [
+  ...(query.get("ok") === "saved"
+    ? [{ category: "success", title: "Lista general guardada", description: "Se aplica a los próximos avisos." } as const]
+    : []),
+  ...(query.get("error") === "server"
+    ? [{ category: "error", title: "No pudimos guardar", description: "Ocurrió un error. Intentá de nuevo." } as const]
+    : []),
+  ...(actionToast ? [actionToast] : []),
+];
+const error = formError;
 const fmtDateTime = (iso: string) =>
   new Date(iso).toLocaleString("es-AR", { dateStyle: "medium", timeStyle: "short", timeZone: "America/Argentina/Buenos_Aires" });
 const previewSrc = `/internal/renewals/alerts/preview${previewAs === "external" ? "?as=external" : ""}`;
 ---
 
-<InternalLayout title="Avisos de vencimientos">
+<InternalLayout title="Avisos de vencimientos" toast={toast}>
   <div class="flex flex-col gap-6">
     <div>
       <a href="/internal/renewals" class="text-muted-foreground hover:text-foreground mb-2 inline-flex items-center gap-1 text-sm">
@@ -116,7 +132,6 @@ const previewSrc = `/internal/renewals/alerts/preview${previewAs === "external" 
       </div>
     )}
 
-    {ok && <div class="alert"><section>{ok}</section></div>}
     {error && (
       <div class="alert" data-variant="destructive">
         <TriangleAlert />
@@ -154,12 +169,6 @@ const previewSrc = `/internal/renewals/alerts/preview${previewAs === "external" 
           <button type="submit" class="btn" data-variant="outline"><Send /> Mandarme una prueba</button>
           <span class="text-muted-foreground text-sm">Llega solo a {me.email}. No avisa a nadie más.</span>
         </form>
-        {testResult && (
-          <div class="alert" data-variant={testResult.kind === "error" ? "destructive" : undefined}>
-            {testResult.kind === "error" ? <TriangleAlert /> : <Mail />}
-            <section>{testResult.message}</section>
-          </div>
-        )}
       </section>
     </div>
 

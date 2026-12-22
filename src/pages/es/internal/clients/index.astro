@@ -2,6 +2,7 @@
 // Client list: search, archived filter, and a link to each client's page.
 import { Archive, Building2, FileText, Mail, Plus, Search, TriangleAlert } from "@lucide/astro";
 import InternalLayout from "../../../../layouts/InternalLayout.astro";
+import { flashToasts } from "../../../../lib/internal/flash";
 import { DEFAULT_BRAND_COLOR, formatDate } from "../../../../lib/internal/clients";
 import { signedLogoUrls } from "../../../../lib/internal/clientLogo";
 
@@ -33,7 +34,7 @@ const ok = okMessages[Astro.url.searchParams.get("ok") ?? ""];
 const error = errorMessages[Astro.url.searchParams.get("error") ?? ""];
 ---
 
-<InternalLayout title="Clientes">
+<InternalLayout title="Clientes" toast={flashToasts(ok, error)}>
   <div class="flex flex-col gap-6">
     <div class="flex flex-wrap items-start justify-between gap-3">
       <div>
@@ -43,11 +44,10 @@ const error = errorMessages[Astro.url.searchParams.get("error") ?? ""];
       <a href="/internal/clients/new" class="btn"><Plus /> Nuevo cliente</a>
     </div>
 
-    {ok && <div class="alert"><section>{ok}</section></div>}
-    {(error || loadError) && (
+    {loadError && (
       <div class="alert" data-variant="destructive">
         <TriangleAlert />
-        <section>{error ?? "No pudimos cargar los clientes. Intentá de nuevo."}</section>
+        <section>No pudimos cargar los clientes. Intentá de nuevo.</section>
       </div>
     )}
 

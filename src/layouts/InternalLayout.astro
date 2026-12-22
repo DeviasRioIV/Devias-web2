@@ -2,9 +2,16 @@
 // Admin shell: sidebar on the left, content on the right.
 import { Building2, CalendarClock, LayoutDashboard, LogOut, Menu, Users } from "@lucide/astro";
 import ThemeToggle from "../components/Internal/ThemeToggle.astro";
+import Toaster from "../components/Internal/Toaster.astro";
+import type { ToastMessage } from "../components/Internal/Toaster.astro";
 import InternalBase from "./InternalBase.astro";
 
-const { title = "Panel interno" } = Astro.props;
+interface Props {
+  title?: string;
+  /** Shown as a toast when the page loads (result of the action that redirected here). */
+  toast?: ToastMessage | ToastMessage[];
+}
+const { title = "Panel interno", toast } = Astro.props;
 const profile = Astro.locals.profile;
 
 // Renewals that need attention (overdue / due soon), for the badge in the menu.
@@ -114,4 +121,5 @@ const roleLabel = profile?.role === "super_admin" ? "Super admin" : "Admin";
       <slot />
     </div>
   </main>
+  <Toaster toast={toast} />
 </InternalBase>
