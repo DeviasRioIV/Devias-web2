@@ -1,12 +1,13 @@
 ---
 // Renewals list: counters by state, filters, and a quick "Renovar" per row.
-import { CalendarClock, Plus, RefreshCw, Search, TriangleAlert } from "@lucide/astro";
+import { CalendarClock, CheckCheck, ExternalLink, Plus, Search, TriangleAlert } from "@lucide/astro";
 import InternalLayout from "../../../../layouts/InternalLayout.astro";
 import {
   CATEGORIES,
   STATE_META,
   categoryLabel,
   formatDay,
+  linkHost,
   periodLabel,
   relativeDays,
   type AlertState,
@@ -50,7 +51,7 @@ const tabUrl = (state: string) => {
   return `?${u}`;
 };
 
-const okMessages: Record<string, string> = { renewed: "Vencimiento renovado.", deleted: "Vencimiento eliminado." };
+const okMessages: Record<string, string> = { renewed: "Vencimiento marcado como renovado.", deleted: "Vencimiento eliminado." };
 const errorMessages: Record<string, string> = {
   not_found: "No encontramos ese vencimiento.",
   renew_failed: "No pudimos renovarlo. Revisá que no esté cancelado e intentá de nuevo.",
@@ -163,13 +164,20 @@ const error = errorMessages[params.get("error") ?? ""];
                       </td>
                       <td><span class={`badge ${meta.badgeClass}`} data-variant={meta.variant}>{meta.label}</span></td>
                       <td class="text-right">
-                        {r.alert_state !== "cancelled" && (
-                          <form method="post" action={`/internal/renewals/${r.id}`} data-confirm={`¿Renovar ${r.name}? El vencimiento avanza un período.`}>
-                            <input type="hidden" name="intent" value="renew" />
-                            <input type="hidden" name="return" value="list" />
-                            <button type="submit" class="btn" data-variant="outline" data-size="sm"><RefreshCw /> Renovar</button>
-                          </form>
-                        )}
+                        <div class="flex flex-wrap items-center justify-end gap-2">
+                          {r.alert_state !== "cancelled" && r.renewal_url && (
+                            <a href={r.renewal_url} target="_blank" rel="noopener noreferrer" class="btn" data-size="sm" title={`Abrir ${linkHost(r.renewal_url)} para renovar`}>
+                              <ExternalLink /> Renovar
+                            </a>
+                          )}
+                          {r.alert_state !== "cancelled" && (
+                            <form method="post" action={`/internal/renewals/${r.id}`} data-confirm={`¿Marcar ${r.name} como renovado? El vencimiento avanza un período.`}>
+                              <input type="hidden" name="intent" value="renew" />
+                              <input type="hidden" name="return" value="list" />
+                              <button type="submit" class="btn" data-variant="outline" data-size="sm" title="Registrar que ya se renovó"><CheckCheck /> Marcar renovado</button>
+                            </form>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   );

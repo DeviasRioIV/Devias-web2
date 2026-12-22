@@ -4,7 +4,7 @@
 // Plain HTML forms posting back here (POST -> redirect -> GET). Writes use the
 // member's session so RLS applies; "Renovar" calls the renew_renewal() SQL
 // function, which moves the date and logs the event in one transaction.
-import { Ban, CalendarClock, History, RefreshCw, RotateCcw, Save, Trash2, TriangleAlert, ArrowLeft } from "@lucide/astro";
+import { Ban, CalendarClock, CheckCheck, ExternalLink, History, RotateCcw, Save, Trash2, TriangleAlert, ArrowLeft } from "@lucide/astro";
 import RenewalFields from "../../../../components/Internal/RenewalFields.astro";
 import InternalLayout from "../../../../layouts/InternalLayout.astro";
 import {
@@ -13,6 +13,7 @@ import {
   firstIssue,
   formatDay,
   formatMoney,
+  linkHost,
   parseRenewForm,
   parseRenewalForm,
   periodLabel,
@@ -108,7 +109,7 @@ const clientOptions = (clients ?? []).filter((c) => !c.archived_at || c.id === r
 const okMessages: Record<string, string> = {
   created: "Vencimiento creado.",
   saved: "Cambios guardados.",
-  renewed: "Renovado. El próximo vencimiento ya está actualizado.",
+  renewed: "Marcado como renovado. El próximo vencimiento ya está actualizado.",
   cancelled: "Vencimiento cancelado. Ya no genera avisos.",
   reactivated: "Vencimiento reactivado.",
 };
@@ -168,9 +169,17 @@ const history = events ?? [];
           {periodLabel(renewal.period_count, renewal.period_unit)} · aviso {renewal.notice_days} días antes
         </p>
       </header>
+      {!isCancelled && renewal.renewal_url && (
+        <section class="flex flex-wrap items-center gap-3 border-b pb-4">
+          <a href={renewal.renewal_url} target="_blank" rel="noopener noreferrer" class="btn">
+            <ExternalLink /> Ir a renovar en {linkHost(renewal.renewal_url)}
+          </a>
+          <p class="text-muted-foreground text-sm">Se abre en otra pestaña. Cuando lo pagues, registralo acá abajo.</p>
+        </section>
+      )}
       {!isCancelled && (
         <section>
-          <form method="post" data-confirm={`¿Renovar ${renewal.name}? El vencimiento avanza un período.`} class="grid gap-3 sm:grid-cols-[12rem_1fr_auto] sm:items-end">
+          <form method="post" data-confirm={`¿Marcar ${renewal.name} como renovado? El vencimiento avanza un período.`} class="grid gap-3 sm:grid-cols-[12rem_1fr_auto] sm:items-end">
             <input type="hidden" name="intent" value="renew" />
             <div class="field">
               <label for="renew-amount">Monto pagado ({renewal.currency})</label>
@@ -180,11 +189,29 @@ const history = events ?? [];
               <label for="renew-note">Nota</label>
               <input id="renew-note" class="input" name="note" maxlength="500" placeholder="Ej.: pagado con tarjeta de la empresa" />
             </div>
-            <button type="submit" class="btn"><RefreshCw /> Renovar</button>
+            <button type="submit" class="btn" data-variant={renewal.renewal_url ? "outline" : "default"}><CheckCheck /> Marcar como renovado</button>
           </form>
         </section>
       )}
     </div>
+
+    {renewal.custom_fields.length > 0 && (
+      <div class="card">
+        <header>
+          <h2>Datos adicionales</h2>
+        </header>
+        <section>
+          <dl class="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-[minmax(8rem,14rem)_1fr]">
+            {renewal.custom_fields.map((f) => (
+              <>
+                <dt class="text-muted-foreground">{f.label}</dt>
+                <dd class="font-medium break-words">{/^https?:\/\//i.test(f.value) ? <a href={f.value} target="_blank" rel="noopener noreferrer" class="underline">{f.value}</a> : f.value}</dd>
+              </>
+            ))}
+          </dl>
+        </section>
+      </div>
+    )}
 
     <form method="post" class="card">
       <input type="hidden" name="intent" value="update" />

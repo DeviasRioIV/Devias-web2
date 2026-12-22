@@ -1,6 +1,9 @@
 ---
 // Renewal inputs, shared by "new" and "edit". With `autofill`, picking a category
 // fills in that category's usual period and notice days (editable afterwards).
+// The "Datos adicionales" block is a list of label/value rows the user grows and
+// shrinks; rows travel as parallel lists (cf_label[] / cf_value[]).
+import { Plus, X } from "@lucide/astro";
 import { CATEGORIES, CURRENCIES, UNITS, type RenewalFormValues } from "../../lib/internal/renewals";
 
 interface Props {
@@ -12,6 +15,9 @@ const { values = {}, clients, autofill = false } = Astro.props;
 const defaults = Object.fromEntries(
   CATEGORIES.map((c) => [c.value, { count: c.period_count, unit: c.period_unit, notice: c.notice_days }]),
 );
+const customFields = values.custom_fields ?? [];
+// Typical labels, offered as suggestions (any text is allowed).
+const labelSuggestions = ["Usuario", "Email de la cuenta", "N.º de cliente", "Nameservers (DNS)", "Plan", "Registrante", "N.º de licencia"];
 ---
 
 <div class="grid gap-4 sm:grid-cols-2" data-renewal-fields data-autofill={autofill ? JSON.stringify(defaults) : undefined}>
@@ -43,6 +49,11 @@ const defaults = Object.fromEntries(
   </div>
 
   <div class="field">
+    <label for="r-url">Link para renovar</label>
+    <input id="r-url" class="input" type="url" name="renewal_url" maxlength="500" value={values.renewal_url ?? ""} placeholder="https://" />
+  </div>
+
+  <div class="field">
     <label for="r-started">Fecha de alta</label>
     <input id="r-started" class="input" type="date" name="started_on" value={values.started_on ?? ""} />
   </div>
@@ -50,11 +61,6 @@ const defaults = Object.fromEntries(
   <div class="field">
     <label for="r-due">Próximo vencimiento</label>
     <input id="r-due" class="input" type="date" name="due_on" required value={values.due_on ?? ""} />
-  </div>
-
-  <div class="field">
-    <label for="r-notice">Avisar con (días de anticipación)</label>
-    <input id="r-notice" class="input" type="number" name="notice_days" min="0" max="3650" required value={values.notice_days ?? "30"} />
   </div>
 
   <div class="field">
@@ -68,8 +74,13 @@ const defaults = Object.fromEntries(
   </div>
 
   <div class="field">
+    <label for="r-notice">Avisar con (días de anticipación)</label>
+    <input id="r-notice" class="input" type="number" name="notice_days" min="0" max="3650" required value={values.notice_days ?? "30"} />
+  </div>
+
+  <div class="field sm:col-span-2">
     <label for="r-cost">Costo</label>
-    <div class="flex gap-2">
+    <div class="flex gap-2 sm:max-w-sm">
       <select class="select w-24" name="currency" aria-label="Moneda">
         {CURRENCIES.map((c) => <option value={c} selected={(values.currency ?? "ARS") === c}>{c}</option>)}
       </select>
@@ -81,6 +92,41 @@ const defaults = Object.fromEntries(
     <label for="r-notes">Notas</label>
     <textarea id="r-notes" class="textarea" name="notes" rows="3" maxlength="2000">{values.notes ?? ""}</textarea>
   </div>
+
+  <fieldset class="sm:col-span-2 flex flex-col gap-3 rounded-lg border p-4" data-custom-fields>
+    <legend class="px-1 text-sm font-medium">Datos adicionales</legend>
+    <p class="text-muted-foreground -mt-1 text-xs">
+      Lo que necesites recordar de este vencimiento: nombre y valor. Es texto visible para todo el equipo, no guardes contraseñas.
+    </p>
+
+    <div class="flex flex-col gap-2" data-cf-rows>
+      {customFields.map((f) => (
+        <div class="grid grid-cols-[1fr_auto] items-center gap-2 sm:grid-cols-[12rem_1fr_auto]" data-cf-row>
+          <input class="input" name="cf_label" list="cf-label-suggestions" maxlength="60" value={f.label} placeholder="Nombre (ej.: Usuario)" aria-label="Nombre del dato" />
+          <button type="button" class="btn sm:order-3" data-variant="ghost" data-size="icon" data-cf-remove aria-label="Quitar dato"><X /></button>
+          <input class="input col-span-2 sm:col-span-1" name="cf_value" maxlength="500" value={f.value} placeholder="Valor" aria-label="Valor del dato" />
+        </div>
+      ))}
+    </div>
+
+    <div>
+      <button type="button" class="btn" data-variant="outline" data-size="sm" data-cf-add><Plus /> Agregar dato</button>
+    </div>
+
+    <datalist id="cf-label-suggestions">
+      {labelSuggestions.map((s) => <option value={s} />)}
+    </datalist>
+
+    <template data-cf-template>
+      <div class="grid grid-cols-[1fr_auto] items-center gap-2 sm:grid-cols-[12rem_1fr_auto]" data-cf-row>
+        <input class="input" name="cf_label" list="cf-label-suggestions" maxlength="60" placeholder="Nombre (ej.: Usuario)" aria-label="Nombre del dato" />
+        <button type="button" class="btn sm:order-3" data-variant="ghost" data-size="icon" data-cf-remove aria-label="Quitar dato">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
+        <input class="input col-span-2 sm:col-span-1" name="cf_value" maxlength="500" placeholder="Valor" aria-label="Valor del dato" />
+      </div>
+    </template>
+  </fieldset>
 </div>
 
 <script>
@@ -94,6 +140,21 @@ const defaults = Object.fromEntries(
       field("period_count").value = String(d.count);
       field("period_unit").value = d.unit;
       field("notice_days").value = String(d.notice);
+    });
+  });
+
+  // Extra data: add / remove label-value rows.
+  document.querySelectorAll<HTMLElement>("[data-custom-fields]").forEach((box) => {
+    const rows = box.querySelector<HTMLElement>("[data-cf-rows]")!;
+    const template = box.querySelector<HTMLTemplateElement>("[data-cf-template]")!;
+    box.querySelector("[data-cf-add]")!.addEventListener("click", () => {
+      const row = template.content.firstElementChild!.cloneNode(true) as HTMLElement;
+      rows.append(row);
+      row.querySelector<HTMLInputElement>("input")!.focus();
+    });
+    box.addEventListener("click", (event) => {
+      const remove = (event.target as HTMLElement).closest("[data-cf-remove]");
+      if (remove) remove.closest("[data-cf-row]")!.remove();
     });
   });
 </script>

@@ -5,6 +5,9 @@ export type RenewalCategory = "domain" | "hosting" | "ssl" | "license" | "email"
 export type PeriodUnit = "day" | "week" | "month" | "year";
 export type AlertState = "overdue" | "due_soon" | "ok" | "cancelled";
 
+/** One extra datum the user adds to a renewal (account number, DNS, plan...). */
+export type CustomField = { label: string; value: string };
+
 /** A row of the `renewals_overview` view (renewals + client name + computed state). */
 export type Renewal = {
   id: string;
@@ -21,6 +24,8 @@ export type Renewal = {
   cost: number | null;
   currency: string;
   notes: string | null;
+  renewal_url: string | null;
+  custom_fields: CustomField[];
   cancelled_at: string | null;
   days_remaining: number;
   alert_state: AlertState;
@@ -131,11 +136,23 @@ const amountField = z
     return n;
   });
 
+const MAX_CUSTOM_FIELDS = 30;
+
+const customFieldSchema = z.object({
+  label: z.string().trim().min(1, "Cada dato adicional necesita un nombre.").max(60, "El nombre de un dato adicional admite hasta 60 caracteres."),
+  value: z.string().trim().min(1, "Cada dato adicional necesita un valor.").max(500, "El valor de un dato adicional admite hasta 500 caracteres."),
+});
+
 const renewalSchema = z.object({
   client_id: z.string().trim().transform((v) => (v === "" ? null : v)).pipe(z.string().uuid("Elegí un cliente válido.").nullable()),
   category: z.enum(["domain", "hosting", "ssl", "license", "email", "other"], { message: "Elegí una categoría." }),
   name: z.string().trim().min(1, "El nombre es obligatorio.").max(200, "Máximo 200 caracteres."),
   provider: optional(120),
+  renewal_url: optional(500).refine(
+    (v) => v === null || (/^https?:\/\//i.test(v) && URL.canParse(v)),
+    "El link para renovar debe empezar con http:// o https://",
+  ),
+  custom_fields: z.array(customFieldSchema).max(MAX_CUSTOM_FIELDS, `Máximo ${MAX_CUSTOM_FIELDS} datos adicionales.`),
   started_on: z.string().trim().transform((v) => (v === "" ? null : v)).pipe(
     z.string().refine(isRealDate, "La fecha de alta no es válida.").nullable(),
   ),
@@ -148,20 +165,29 @@ const renewalSchema = z.object({
   notes: optional(2000),
 });
 
-/** What the form shows back (raw strings). */
+/** What the form shows back (raw strings, plus the extra-data rows exactly as typed). */
 export type RenewalFormValues = Record<
-  | "client_id" | "category" | "name" | "provider" | "started_on" | "due_on"
+  | "client_id" | "category" | "name" | "provider" | "renewal_url" | "started_on" | "due_on"
   | "period_count" | "period_unit" | "notice_days" | "cost" | "currency" | "notes",
   string
->;
+> & { custom_fields: CustomField[] };
 
 export function renewalFormValues(form: FormData): RenewalFormValues {
-  const keys = ["client_id", "category", "name", "provider", "started_on", "due_on", "period_count",
+  const keys = ["client_id", "category", "name", "provider", "renewal_url", "started_on", "due_on", "period_count",
     "period_unit", "notice_days", "cost", "currency", "notes"] as const;
-  return Object.fromEntries(keys.map((k) => [k, str(form, k)])) as RenewalFormValues;
+  // The extra-data rows come as parallel lists: cf_label[i] goes with cf_value[i].
+  const labels = form.getAll("cf_label").map(String);
+  const values = form.getAll("cf_value").map(String);
+  const custom_fields = labels.map((label, i) => ({ label, value: values[i] ?? "" }));
+  return { ...Object.fromEntries(keys.map((k) => [k, str(form, k)])), custom_fields } as RenewalFormValues;
 }
 
-export const parseRenewalForm = (form: FormData) => renewalSchema.safeParse(renewalFormValues(form));
+export function parseRenewalForm(form: FormData) {
+  const values = renewalFormValues(form);
+  // Rows left completely blank are just unused slots, not errors.
+  const custom_fields = values.custom_fields.filter((f) => f.label.trim() !== "" || f.value.trim() !== "");
+  return renewalSchema.safeParse({ ...values, custom_fields });
+}
 
 /** Optional amount + note given when pressing "Renovar". */
 export function parseRenewForm(form: FormData) {
@@ -180,6 +206,7 @@ export function renewalToFormValues(r: Renewal): RenewalFormValues {
     category: r.category,
     name: r.name,
     provider: r.provider ?? "",
+    renewal_url: r.renewal_url ?? "",
     started_on: r.started_on ?? "",
     due_on: r.due_on,
     period_count: String(r.period_count),
@@ -188,5 +215,11 @@ export function renewalToFormValues(r: Renewal): RenewalFormValues {
     cost: r.cost === null ? "" : String(r.cost),
     currency: r.currency,
     notes: r.notes ?? "",
+    custom_fields: r.custom_fields ?? [],
   };
 }
+
+/** Hostname of the renewal link, for a short label ("nic.ar"). */
+export const linkHost = (url: string) => {
+  try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return url; }
+};
