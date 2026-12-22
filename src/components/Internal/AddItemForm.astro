@@ -1,0 +1,50 @@
+---
+// "Agregar una novedad": one item by hand. With a fixed client (report editor) the
+// client is a hidden field; without one (Novedades) the user picks it.
+interface Props {
+  clients?: { id: string; name: string }[];
+  /** Fixed client id; leave out to show the client picker. */
+  clientId?: string;
+  values: Record<string, string>;
+  open?: boolean;
+}
+const { clients = [], clientId, values, open = false } = Astro.props;
+const selectedClient = clientId ?? values.client_id ?? "";
+---
+
+<details class="card gap-0 print:hidden" open={open} id="add-item">
+  <summary class="flex cursor-pointer items-center gap-2 px-6 font-medium">+ Agregar una novedad</summary>
+  <form method="post" class="mt-4 flex flex-col gap-4 px-6">
+    <input type="hidden" name="intent" value="add_item" />
+    {clientId ? (
+      <input type="hidden" name="client_id" value={clientId} />
+    ) : (
+      <div class="field">
+        <label for="add-client" class="label">Cliente</label>
+        <select id="add-client" name="client_id" class="select w-full" required>
+          <option value="" disabled selected={selectedClient === ""}>Elegí un cliente…</option>
+          {clients.map((c) => <option value={c.id} selected={selectedClient === c.id}>{c.name}</option>)}
+        </select>
+      </div>
+    )}
+    <div class="grid gap-4 sm:grid-cols-2">
+      <div class="field">
+        <label for="add-section" class="label">Área / sección (opcional)</label>
+        <input id="add-section" class="input" name="section" list="section-names" maxlength="120" placeholder="Por ejemplo: Área Prestaciones" value={values.section ?? ""} />
+      </div>
+      <div class="field">
+        <label for="add-date" class="label">Fecha</label>
+        <input id="add-date" class="input" type="date" name="item_date" required value={values.item_date ?? ""} />
+      </div>
+    </div>
+    <div class="field">
+      <label for="add-title" class="label">Título</label>
+      <input id="add-title" class="input" name="title" required maxlength="200" value={values.title ?? ""} />
+    </div>
+    <div class="field">
+      <label for="add-body" class="label">Texto</label>
+      <textarea id="add-body" class="textarea" name="body" rows="3" maxlength="4000">{values.body ?? ""}</textarea>
+    </div>
+    <div class="flex justify-end"><button type="submit" class="btn">Agregar</button></div>
+  </form>
+</details>

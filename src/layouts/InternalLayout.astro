@@ -1,6 +1,6 @@
 ---
 // Admin shell: sidebar on the left, content on the right.
-import { Building2, CalendarClock, FileText, LayoutDashboard, LogOut, Menu, Users } from "@lucide/astro";
+import { Building2, CalendarClock, FileText, LayoutDashboard, ListChecks, LogOut, Menu, Users } from "@lucide/astro";
 import ThemeToggle from "../components/Internal/ThemeToggle.astro";
 import Toaster from "../components/Internal/Toaster.astro";
 import type { ToastMessage } from "../components/Internal/Toaster.astro";
@@ -33,6 +33,7 @@ const pathname = Astro.url.pathname.replace(/^\/es(?=\/internal)/, "");
 const nav = [
   { href: "/internal", label: "Inicio", icon: LayoutDashboard, superAdminOnly: false },
   { href: "/internal/clients", label: "Clientes", icon: Building2, superAdminOnly: false },
+  { href: "/internal/items", label: "Novedades", icon: ListChecks, superAdminOnly: false },
   { href: "/internal/reports", label: "Reportes", icon: FileText, superAdminOnly: false },
   { href: "/internal/renewals", label: "Vencimientos", icon: CalendarClock, superAdminOnly: false },
   { href: "/internal/users", label: "Usuarios", icon: Users, superAdminOnly: true },

@@ -1,0 +1,96 @@
+---
+// "Importar texto": paste a text (e.g. a monthly mail already sent), see how it was
+// understood, fix it, and only then import. Two steps in one panel:
+//   no preview -> the textarea;  with preview -> editable rows + "Importar".
+// Later this is where the ClickUp / CSV import will sit.
+import { MAX_PASTE_CHARS } from "../../lib/internal/reports/parseText";
+import type { ImportPreview } from "../../lib/internal/reports/itemActions";
+
+interface Props {
+  preview?: ImportPreview;
+  clients?: { id: string; name: string }[];
+  /** Fixed client id; leave out to show the client picker. */
+  clientId?: string;
+  defaultDate: string;
+  /** Where "Cancelar" goes (the same page without the preview). */
+  cancelHref: string;
+}
+const { preview, clients = [], clientId, defaultDate, cancelHref } = Astro.props;
+const selectedClient = clientId ?? preview?.clientId ?? "";
+const showRows = preview && preview.rows.length > 0;
+---
+
+<details class="card gap-0 print:hidden" open={Boolean(preview)} id="import-panel">
+  <summary class="flex cursor-pointer items-center gap-2 px-6 font-medium">Importar texto (por ejemplo un mail ya enviado)</summary>
+  <div class="mt-4 flex flex-col gap-4 px-6">
+    {!showRows ? (
+      <form method="post" class="flex flex-col gap-4">
+        <input type="hidden" name="intent" value="parse_text" />
+        <p class="text-muted-foreground text-sm">
+          Una línea en MAYÚSCULAS (o que empiece con "Área") es una <strong>sección</strong>; una línea corta que termina en dos puntos es el
+          <strong>título</strong> de una novedad, y lo que sigue es su texto. Antes de importar vas a ver cómo se interpretó y podés corregirlo.
+        </p>
+        <div class="grid gap-4 sm:grid-cols-2">
+          {clientId ? (
+            <input type="hidden" name="client_id" value={clientId} />
+          ) : (
+            <div class="field">
+              <label for="imp-client" class="label">Cliente</label>
+              <select id="imp-client" name="client_id" class="select w-full" required>
+                <option value="" disabled selected={selectedClient === ""}>Elegí un cliente…</option>
+                {clients.map((c) => <option value={c.id} selected={selectedClient === c.id}>{c.name}</option>)}
+              </select>
+            </div>
+          )}
+          <div class="field">
+            <label for="imp-date" class="label">Fecha de las novedades</label>
+            <input id="imp-date" class="input" type="date" name="item_date" required value={preview?.itemDate ?? defaultDate} />
+          </div>
+        </div>
+        <div class="field">
+          <label for="imp-text" class="label">Texto</label>
+          <textarea id="imp-text" class="textarea font-mono text-sm" name="text" rows="10" maxlength={MAX_PASTE_CHARS} placeholder={"ÁREA PRESTACIONES\nLiquidaciones – Fecha de cierre:\nSe modificó el ABM de liquidación…"}>{preview?.text ?? ""}</textarea>
+        </div>
+        <div class="flex justify-end"><button type="submit" class="btn" data-variant="outline">Analizar texto</button></div>
+      </form>
+    ) : (
+      <form method="post" class="flex flex-col gap-4">
+        <input type="hidden" name="intent" value="import_parsed" />
+        <input type="hidden" name="client_id" value={selectedClient} />
+        <div class="alert">
+          <section>
+            <p>
+              Encontramos <strong>{preview.rows.length}</strong> {preview.rows.length === 1 ? "novedad" : "novedades"}. Corregí lo que haga falta, destildá lo que no quieras
+              importar y confirmá.
+              {preview.ignored.length > 0 && <span class="text-muted-foreground"> Ignoramos {preview.ignored.length} {preview.ignored.length === 1 ? "línea" : "líneas"} de saludo o cierre.</span>}
+            </p>
+          </section>
+        </div>
+        <div class="field max-w-xs">
+          <label for="imp-date2" class="label">Fecha de las novedades</label>
+          <input id="imp-date2" class="input" type="date" name="item_date" required value={preview.itemDate} />
+        </div>
+        <ol class="flex flex-col gap-3">
+          {preview.rows.map((row, n) => (
+            <li class="rounded-lg border p-3">
+              <div class="flex items-start gap-3">
+                <input type="checkbox" class="input mt-2" name="p_include" value={n} checked={row.include} aria-label={`Importar el ítem ${n + 1}`} />
+                <div class="grid min-w-0 grow gap-2">
+                  <div class="grid gap-2 sm:grid-cols-2">
+                    <input class="input" name="p_section" list="section-names" maxlength="120" value={row.section} placeholder="Sección" aria-label="Sección" />
+                    <input class="input font-medium" name="p_title" maxlength="200" value={row.title} placeholder="Título" aria-label="Título" />
+                  </div>
+                  <textarea class="textarea" name="p_body" rows="2" maxlength="4000" aria-label="Texto">{row.body}</textarea>
+                </div>
+              </div>
+            </li>
+          ))}
+        </ol>
+        <div class="flex flex-wrap justify-end gap-2">
+          <a href={cancelHref} class="btn" data-variant="outline">Cancelar</a>
+          <button type="submit" class="btn">Importar las marcadas</button>
+        </div>
+      </form>
+    )}
+  </div>
+</details>

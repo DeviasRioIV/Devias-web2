@@ -17,6 +17,20 @@ export type Report = {
 };
 
 export type ReportItemSource = "manual" | "paste" | "clickup";
+/** included = goes in reports; excluded = kept but left out; pending = imported, still to review. */
+export type Visibility = "included" | "excluded" | "pending";
+
+export const VISIBILITIES: { value: Visibility; label: string }[] = [
+  { value: "included", label: "En reportes" },
+  { value: "pending", label: "Pendientes de revisar" },
+  { value: "excluded", label: "Quitadas" },
+];
+export const SOURCES: { value: ReportItemSource; label: string }[] = [
+  { value: "manual", label: "Manual" },
+  { value: "paste", label: "Texto pegado" },
+  { value: "clickup", label: "ClickUp" },
+];
+export const sourceLabel = (v: string) => SOURCES.find((s) => s.value === v)?.label ?? v;
 
 export type ReportItem = {
   id: string;
@@ -26,7 +40,7 @@ export type ReportItem = {
   title: string;
   body: string;
   position: number;
-  included: boolean;
+  visibility: Visibility;
   source: ReportItemSource;
   source_id: string | null;
   source_url: string | null;
@@ -161,7 +175,7 @@ export async function countOutsidePeriod(supabase: SupabaseClient, clientId: str
     .from("report_items")
     .select("id", { count: "exact", head: true })
     .eq("client_id", clientId)
-    .eq("included", true)
+    .eq("visibility", "included")
     .or(`item_date.lt.${from},item_date.gt.${to}`);
   return count ?? 0;
 }
@@ -177,8 +191,72 @@ export async function nextPosition(supabase: SupabaseClient, clientId: string): 
   return (data?.position ?? 0) + 1;
 }
 
-/** Section names the client already uses, for the autocomplete. */
-export async function sectionNames(supabase: SupabaseClient, clientId: string): Promise<string[]> {
-  const { data } = await supabase.from("report_items").select("section").eq("client_id", clientId).not("section", "is", null).limit(1000);
+/** Section names already in use (of one client, or of all), for the autocomplete and filters. */
+export async function sectionNames(supabase: SupabaseClient, clientId: string | null): Promise<string[]> {
+  let query = supabase.from("report_items").select("section").not("section", "is", null).limit(1000);
+  if (clientId) query = query.eq("client_id", clientId);
+  const { data } = await query;
   return [...new Set((data ?? []).map((r) => r.section as string))].sort((a, b) => a.localeCompare(b, "es"));
+}
+
+// ---------------------------------------------------------------- items screen
+export const PAGE_SIZE = 50;
+export const NO_SECTION = "__none";
+
+export type ItemFilters = {
+  client: string | null;
+  from: string | null;
+  to: string | null;
+  visibility: Visibility | null;
+  source: ReportItemSource | null;
+  section: string | null;
+  q: string;
+  page: number;
+};
+
+/** Reads the filters from the query string; anything invalid is simply ignored. */
+export function parseItemFilters(params: URLSearchParams): ItemFilters {
+  const client = z.string().uuid().safeParse(params.get("client"));
+  const from = params.get("from") ?? "";
+  const to = params.get("to") ?? "";
+  const visibility = params.get("visibility");
+  const source = params.get("source");
+  const section = (params.get("section") ?? "").slice(0, 120);
+  const page = Number.parseInt(params.get("page") ?? "1", 10);
+  return {
+    client: client.success ? client.data : null,
+    from: isValidDay(from) ? from : null,
+    to: isValidDay(to) ? to : null,
+    visibility: VISIBILITIES.some((v) => v.value === visibility) ? (visibility as Visibility) : null,
+    source: SOURCES.some((s) => s.value === source) ? (source as ReportItemSource) : null,
+    section: section === "" ? null : section,
+    // These characters are meaningful inside a PostgREST filter: drop them rather than escape.
+    q: (params.get("q") ?? "").replace(/[,()*\\%_]/g, " ").replace(/\s+/g, " ").trim().slice(0, 80),
+    page: Number.isFinite(page) && page >= 1 ? Math.min(page, 500) : 1,
+  };
+}
+
+export const hasActiveFilters = (f: ItemFilters) =>
+  Boolean(f.client || f.from || f.to || f.visibility || f.source || f.section || f.q);
+
+export type ItemWithClient = ReportItem & { clients: { id: string; name: string } | null };
+
+export async function searchItems(supabase: SupabaseClient, f: ItemFilters) {
+  let query = supabase.from("report_items").select("*, clients(id, name)", { count: "exact" });
+  if (f.client) query = query.eq("client_id", f.client);
+  if (f.from) query = query.gte("item_date", f.from);
+  if (f.to) query = query.lte("item_date", f.to);
+  if (f.visibility) query = query.eq("visibility", f.visibility);
+  if (f.source) query = query.eq("source", f.source);
+  if (f.section === NO_SECTION) query = query.is("section", null);
+  else if (f.section) query = query.eq("section", f.section);
+  if (f.q) query = query.or(`title.ilike.%${f.q}%,body.ilike.%${f.q}%`);
+  const start = (f.page - 1) * PAGE_SIZE;
+  const { data, count, error } = await query
+    .order("item_date", { ascending: false })
+    .order("position", { ascending: false })
+    .range(start, start + PAGE_SIZE - 1)
+    .returns<ItemWithClient[]>();
+  if (error) console.error("[internal/items] search failed:", error);
+  return { items: data ?? [], total: count ?? 0, failed: Boolean(error) };
 }

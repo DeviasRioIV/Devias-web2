@@ -1,0 +1,301 @@
+---
+// "Novedades": every item of every client in one place. Filter by client and
+// period, add one, import a text (with a preview), fix them, and decide which
+// ones go into reports. The report editor then picks from these.
+import { FileText, FilterX, Search, TriangleAlert } from "@lucide/astro";
+import AddItemForm from "../../../../components/Internal/AddItemForm.astro";
+import ImportPanel from "../../../../components/Internal/ImportPanel.astro";
+import KeepScroll from "../../../../components/Internal/KeepScroll.astro";
+import PeriodPicker from "../../../../components/Internal/PeriodPicker.astro";
+import InternalLayout from "../../../../layouts/InternalLayout.astro";
+import { flashToasts } from "../../../../lib/internal/flash";
+import {
+  ITEM_ERROR_MESSAGES,
+  ITEM_OK_MESSAGES,
+  handleItemIntent,
+  type ImportPreview,
+} from "../../../../lib/internal/reports/itemActions";
+import { PRESETS, presetRange, shortDay, todayAR } from "../../../../lib/internal/reports/dates";
+import {
+  NO_SECTION,
+  PAGE_SIZE,
+  SOURCES,
+  VISIBILITIES,
+  hasActiveFilters,
+  parseItemFilters,
+  searchItems,
+  sectionNames,
+  sourceLabel,
+  type Visibility,
+} from "../../../../lib/internal/reports/reports";
+
+export const prerender = false;
+
+const supabase = Astro.locals.supabase;
+// The page is physically under /es (see src/middleware.ts), so the URL's own pathname would be
+// /es/internal/items, which the middleware refuses. Links and redirects use the public path.
+const BASE = "/internal/items";
+const filters = parseItemFilters(Astro.url.searchParams);
+const today = todayAR();
+
+/** Back to this screen with the same filters, plus the result of the action (a toast). */
+const back = (key: "ok" | "error", code: string) => {
+  const url = new URL(Astro.url);
+  url.searchParams.delete("ok");
+  url.searchParams.delete("error");
+  url.searchParams.set(key, code);
+  return Astro.redirect(`${BASE}${url.search}`);
+};
+
+let formError: string | undefined;
+let preview: ImportPreview | undefined;
+let addValues: Record<string, string> | undefined;
+
+if (Astro.request.method === "POST") {
+  const form = await Astro.request.formData();
+  let intent = String(form.get("intent") ?? "");
+  // The bulk bar has one button per action.
+  if (intent === "bulk") {
+    const choice = String(form.get("bulk") ?? "");
+    if (choice === "delete") intent = "bulk_delete";
+    else {
+      intent = "bulk_set";
+      form.set("to", choice);
+    }
+  }
+  const result = await handleItemIntent({ supabase, form, intent, clientId: null, period: null, defaultItemDate: today });
+  if (result.kind === "redirect") return back(result.key, result.code);
+  if (result.kind === "none") return back("error", "invalid");
+  formError = result.formError;
+  preview = result.preview;
+  addValues = result.addValues;
+}
+
+const [{ items, total, failed }, { data: clients }, sections] = await Promise.all([
+  searchItems(supabase, filters),
+  supabase.from("clients").select("id, name, archived_at").order("name"),
+  sectionNames(supabase, filters.client),
+]);
+const activeClients = (clients ?? []).filter((c) => !c.archived_at);
+
+const okMessages = ITEM_OK_MESSAGES;
+const errorMessages = { ...ITEM_ERROR_MESSAGES };
+const params = Astro.url.searchParams;
+const ok = okMessages[params.get("ok") ?? ""];
+const flashError = errorMessages[params.get("error") ?? ""];
+
+const presets = PRESETS.map((p) => ({ ...p, range: presetRange(p.value, today) }));
+const clientName = (id: string) => (clients ?? []).find((c) => c.id === id)?.name ?? "—";
+const active = hasActiveFilters(filters);
+const firstShown = total === 0 ? 0 : (filters.page - 1) * PAGE_SIZE + 1;
+const lastShown = (filters.page - 1) * PAGE_SIZE + items.length;
+const pageHref = (page: number) => {
+  const url = new URL(Astro.url);
+  url.searchParams.delete("ok");
+  url.searchParams.delete("error");
+  url.searchParams.set("page", String(page));
+  return `${BASE}${url.search}`;
+};
+const reportHref = filters.client
+  ? `/internal/reports/new?client=${filters.client}${filters.from ? `&from=${filters.from}` : ""}${filters.to ? `&to=${filters.to}` : ""}`
+  : null;
+const defaultAddValues = { client_id: filters.client ?? "", section: "", title: "", body: "", item_date: today };
+const visibilityMeta: Record<Visibility, { label: string; variant: string; className: string }> = {
+  included: { label: "En reportes", variant: "secondary", className: "" },
+  pending: { label: "Pendiente", variant: "outline", className: "border-amber-500/60 text-amber-600 dark:text-amber-400" },
+  excluded: { label: "Quitada", variant: "outline", className: "text-muted-foreground" },
+};
+---
+
+<InternalLayout title="Novedades" toast={flashToasts(ok, flashError)}>
+  <div class="flex flex-col gap-6">
+    <div class="flex flex-wrap items-start justify-between gap-3">
+      <div>
+        <h1 class="text-2xl font-semibold">Novedades</h1>
+        <p class="text-muted-foreground">Todo lo trabajado para cada cliente. De acá elegís qué entra en cada reporte.</p>
+      </div>
+      <div class="flex flex-wrap gap-2">
+        <a href="#add-item" class="btn" data-variant="outline" onclick="document.getElementById('add-item').open = true">Agregar novedad</a>
+        <a href="#import-panel" class="btn" data-variant="outline" onclick="document.getElementById('import-panel').open = true">Importar texto</a>
+      </div>
+    </div>
+
+    {failed && (
+      <div class="alert" data-variant="destructive">
+        <TriangleAlert />
+        <section>No pudimos cargar las novedades. Intentá de nuevo.</section>
+      </div>
+    )}
+    {formError && (
+      <div class="alert" data-variant="destructive">
+        <TriangleAlert />
+        <section>{formError}</section>
+      </div>
+    )}
+
+    <datalist id="section-names">{sections.map((s) => <option value={s} />)}</datalist>
+
+    <AddItemForm clients={activeClients} values={addValues ?? defaultAddValues} open={Boolean(addValues)} />
+    <ImportPanel preview={preview} clients={activeClients} defaultDate={today} cancelHref={`${BASE}${Astro.url.search}`} />
+
+    <!-- Filters -->
+    <form method="get" class="card">
+      <header><h2>Filtrar</h2></header>
+      <section class="flex flex-col gap-4">
+        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div class="field">
+            <label for="f-client" class="label">Cliente</label>
+            <select id="f-client" name="client" class="select w-full">
+              <option value="">Todos</option>
+              {(clients ?? []).map((c) => <option value={c.id} selected={filters.client === c.id}>{c.name}{c.archived_at ? " (archivado)" : ""}</option>)}
+            </select>
+          </div>
+          <div class="field">
+            <label for="f-visibility" class="label">Estado</label>
+            <select id="f-visibility" name="visibility" class="select w-full">
+              <option value="">Todos</option>
+              {VISIBILITIES.map((v) => <option value={v.value} selected={filters.visibility === v.value}>{v.label}</option>)}
+            </select>
+          </div>
+          <div class="field">
+            <label for="f-section" class="label">Área / sección</label>
+            <select id="f-section" name="section" class="select w-full">
+              <option value="">Todas</option>
+              <option value={NO_SECTION} selected={filters.section === NO_SECTION}>(sin sección)</option>
+              {sections.map((s) => <option value={s} selected={filters.section === s}>{s}</option>)}
+            </select>
+          </div>
+          <div class="field">
+            <label for="f-source" class="label">Origen</label>
+            <select id="f-source" name="source" class="select w-full">
+              <option value="">Todos</option>
+              {SOURCES.map((s) => <option value={s.value} selected={filters.source === s.value}>{s.label}</option>)}
+            </select>
+          </div>
+        </div>
+        <PeriodPicker start={filters.from ?? ""} end={filters.to ?? ""} presets={presets} startName="from" endName="to" required={false} />
+        <div class="field">
+          <label for="f-q" class="label">Buscar en título y texto</label>
+          <div class="flex gap-2">
+            <input id="f-q" class="input grow" name="q" maxlength="80" value={filters.q} placeholder="Por ejemplo: token" />
+            <button type="submit" class="btn"><Search /> Filtrar</button>
+            {active && <a href={BASE} class="btn" data-variant="outline"><FilterX /> Limpiar filtros</a>}
+          </div>
+        </div>
+      </section>
+    </form>
+
+    <!-- List -->
+    <div class="card">
+      <header class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2>{total} {total === 1 ? "novedad" : "novedades"}{active ? " con estos filtros" : ""}</h2>
+          {total > 0 && <p>Mostrando {firstShown}–{lastShown}</p>}
+        </div>
+        {reportHref && (
+          <a href={reportHref} class="btn" data-variant="outline" data-size="sm"><FileText /> Armar un reporte de este cliente</a>
+        )}
+      </header>
+
+      <form id="bulk-form" method="post" class="flex flex-wrap items-center gap-2 border-y px-6 py-3">
+        <input type="hidden" name="intent" value="bulk" />
+        <label class="label text-sm"><input type="checkbox" class="input" data-select-all /> Marcar todas</label>
+        <span class="text-muted-foreground text-sm" data-selected-count>Ninguna marcada</span>
+        <span class="grow"></span>
+        <button type="submit" name="bulk" value="included" class="btn" data-variant="outline" data-size="sm">Incluir en reportes</button>
+        <button type="submit" name="bulk" value="excluded" class="btn" data-variant="outline" data-size="sm">Quitar</button>
+        <button type="submit" name="bulk" value="pending" class="btn" data-variant="outline" data-size="sm">Marcar pendientes</button>
+        <button type="submit" name="bulk" value="delete" class="btn" data-variant="ghost" data-size="sm" onclick="return confirm('¿Eliminar definitivamente las novedades marcadas?')">Eliminar</button>
+      </form>
+
+      <section class="p-0">
+        {items.length === 0 ? (
+          <p class="text-muted-foreground p-8 text-center text-sm">
+            {active ? "Ninguna novedad coincide con estos filtros." : "Todavía no hay novedades. Agregá una o importá un texto."}
+          </p>
+        ) : (
+          <ul class="divide-y">
+            {items.map((item) => {
+              const meta = visibilityMeta[item.visibility];
+              return (
+                <li class="p-4">
+                  <div class="flex items-start gap-3">
+                    <input type="checkbox" class="input mt-1" form="bulk-form" name="ids" value={item.id} aria-label={`Marcar: ${item.title}`} />
+                    <div class="min-w-0 grow">
+                      <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+                        <span class="font-medium">{item.title}</span>
+                        <span class={`badge ${meta.className}`} data-variant={meta.variant}>{meta.label}</span>
+                        {item.source !== "manual" && <span class="badge" data-variant="outline">{sourceLabel(item.source)}</span>}
+                      </div>
+                      <p class="text-muted-foreground text-xs">
+                        <a href={`/internal/items?client=${item.client_id}`} class="hover:underline">{item.clients?.name ?? "—"}</a>
+                        {" · "}{item.section ?? "Sin sección"}{" · "}{shortDay(item.item_date)}
+                      </p>
+                      {item.body && <p class="text-muted-foreground mt-1 line-clamp-2 text-sm whitespace-pre-line">{item.body}</p>}
+
+                      <details class="mt-2">
+                        <summary class="text-muted-foreground cursor-pointer text-xs">Editar</summary>
+                        <form method="post" class="bg-muted/40 mt-2 flex flex-col gap-3 rounded-lg border p-3">
+                          <input type="hidden" name="item_id" value={item.id} />
+                          <div class="grid gap-3 sm:grid-cols-3">
+                            <select class="select w-full" name="client_id" aria-label="Cliente">
+                              {(clients ?? []).map((c) => <option value={c.id} selected={c.id === item.client_id}>{c.name}</option>)}
+                            </select>
+                            <input class="input" name="section" list="section-names" maxlength="120" value={item.section ?? ""} placeholder="Sección" aria-label="Sección" />
+                            <input class="input" type="date" name="item_date" required value={item.item_date} aria-label="Fecha" />
+                          </div>
+                          <input class="input font-medium" name="title" required maxlength="200" value={item.title} aria-label="Título" />
+                          <textarea class="textarea" name="body" rows="3" maxlength="4000" aria-label="Texto">{item.body}</textarea>
+                          {/* "Guardar" first in the DOM: Enter in a field triggers the first submit button. */}
+                          <div class="flex flex-row-reverse flex-wrap items-center justify-between gap-2">
+                            <button type="submit" name="intent" value="update_item" class="btn" data-size="sm">Guardar</button>
+                            <div class="flex gap-2">
+                              {item.visibility === "included" ? (
+                                <button type="submit" name="intent" value="exclude_item" formnovalidate class="btn" data-variant="outline" data-size="sm">Quitar de los reportes</button>
+                              ) : (
+                                <button type="submit" name="intent" value="restore_item" formnovalidate class="btn" data-variant="outline" data-size="sm">Incluir en reportes</button>
+                              )}
+                              <button type="submit" name="intent" value="delete_item" formnovalidate class="btn" data-variant="ghost" data-size="sm" onclick="return confirm('¿Eliminar esta novedad definitivamente?')">Eliminar</button>
+                            </div>
+                          </div>
+                        </form>
+                      </details>
+                    </div>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
+
+      {total > PAGE_SIZE && (
+        <footer class="flex items-center justify-between border-t">
+          {filters.page > 1 ? <a href={pageHref(filters.page - 1)} class="btn" data-variant="outline" data-size="sm">← Anteriores</a> : <span></span>}
+          <span class="text-muted-foreground text-sm">Página {filters.page} de {Math.ceil(total / PAGE_SIZE)}</span>
+          {lastShown < total ? <a href={pageHref(filters.page + 1)} class="btn" data-variant="outline" data-size="sm">Siguientes →</a> : <span></span>}
+        </footer>
+      )}
+    </div>
+  </div>
+  <KeepScroll />
+</InternalLayout>
+
+<script>
+  // "Marcar todas" + the live count of ticked rows.
+  const all = document.querySelector<HTMLInputElement>("[data-select-all]");
+  const label = document.querySelector<HTMLElement>("[data-selected-count]");
+  const rows = () => [...document.querySelectorAll<HTMLInputElement>('input[name="ids"]')];
+  const refresh = () => {
+    const ticked = rows().filter((r) => r.checked).length;
+    if (label) label.textContent = ticked === 0 ? "Ninguna marcada" : ticked === 1 ? "1 marcada" : `${ticked} marcadas`;
+    if (all) all.checked = ticked > 0 && ticked === rows().length;
+  };
+  all?.addEventListener("change", () => {
+    rows().forEach((r) => (r.checked = all.checked));
+    refresh();
+  });
+  document.addEventListener("change", (event) => {
+    if ((event.target as HTMLElement).matches('input[name="ids"]')) refresh();
+  });
+</script>
