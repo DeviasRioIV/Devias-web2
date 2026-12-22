@@ -54,16 +54,7 @@ let addValues: Record<string, string> | undefined;
 
 if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
-  let intent = String(form.get("intent") ?? "");
-  // The bulk bar has one button per action.
-  if (intent === "bulk") {
-    const choice = String(form.get("bulk") ?? "");
-    if (choice === "delete") intent = "bulk_delete";
-    else {
-      intent = "bulk_set";
-      form.set("to", choice);
-    }
-  }
+  const intent = String(form.get("intent") ?? "");
   const result = await handleItemIntent({ supabase, form, intent, clientId: null, period: null, defaultItemDate: today });
   if (result.kind === "redirect") return back(result.key, result.code);
   if (result.kind === "none") return back("error", "invalid");
@@ -201,14 +192,11 @@ const visibilityMeta: Record<Visibility, { label: string; variant: string; class
       </header>
 
       <form id="bulk-form" method="post" class="flex flex-wrap items-center gap-2 border-y px-6 py-3">
-        <input type="hidden" name="intent" value="bulk" />
+        <input type="hidden" name="intent" value="bulk_delete" />
         <label class="label text-sm"><input type="checkbox" class="input" data-select-all /> Marcar todas</label>
         <span class="text-muted-foreground text-sm" data-selected-count>Ninguna marcada</span>
         <span class="grow"></span>
-        <button type="submit" name="bulk" value="included" class="btn" data-variant="outline" data-size="sm">Incluir en reportes</button>
-        <button type="submit" name="bulk" value="excluded" class="btn" data-variant="outline" data-size="sm">Quitar</button>
-        <button type="submit" name="bulk" value="pending" class="btn" data-variant="outline" data-size="sm">Marcar pendientes</button>
-        <button type="submit" name="bulk" value="delete" class="btn" data-variant="ghost" data-size="sm" onclick="return confirm('¿Eliminar definitivamente las novedades marcadas?')">Eliminar</button>
+        <button type="submit" class="btn" data-variant="ghost" data-size="sm" onclick="return confirm('¿Eliminar definitivamente las novedades marcadas?')">Eliminar</button>
       </form>
 
       <section class="p-0">
@@ -227,7 +215,7 @@ const visibilityMeta: Record<Visibility, { label: string; variant: string; class
                     <div class="min-w-0 grow">
                       <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
                         <span class="font-medium">{item.title}</span>
-                        <span class={`badge ${meta.className}`} data-variant={meta.variant}>{meta.label}</span>
+                        {item.visibility !== "included" && <span class={`badge ${meta.className}`} data-variant={meta.variant}>{meta.label}</span>}
                         {item.source !== "manual" && <span class="badge" data-variant="outline">{sourceLabel(item.source)}</span>}
                       </div>
                       <p class="text-muted-foreground text-xs">
@@ -253,11 +241,6 @@ const visibilityMeta: Record<Visibility, { label: string; variant: string; class
                           <div class="flex flex-row-reverse flex-wrap items-center justify-between gap-2">
                             <button type="submit" name="intent" value="update_item" class="btn" data-size="sm">Guardar</button>
                             <div class="flex gap-2">
-                              {item.visibility === "included" ? (
-                                <button type="submit" name="intent" value="exclude_item" formnovalidate class="btn" data-variant="outline" data-size="sm">Quitar de los reportes</button>
-                              ) : (
-                                <button type="submit" name="intent" value="restore_item" formnovalidate class="btn" data-variant="outline" data-size="sm">Incluir en reportes</button>
-                              )}
                               <button type="submit" name="intent" value="delete_item" formnovalidate class="btn" data-variant="ghost" data-size="sm" onclick="return confirm('¿Eliminar esta novedad definitivamente?')">Eliminar</button>
                             </div>
                           </div>

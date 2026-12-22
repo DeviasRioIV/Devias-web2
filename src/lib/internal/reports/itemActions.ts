@@ -51,7 +51,6 @@ export const ITEM_ERROR_MESSAGES: Record<string, string> = {
 
 const redirect = (key: "ok" | "error", code: string): ItemActionResult => ({ kind: "redirect", key, code });
 const clientSchema = z.string().uuid();
-const VISIBILITY_VALUES: Visibility[] = ["included", "excluded", "pending"];
 
 /** Valid ids from repeated form fields, de-duplicated and capped. */
 export function idsFromForm(form: FormData, name: string): string[] {
@@ -127,27 +126,16 @@ export async function handleItemIntent(o: Options): Promise<ItemActionResult> {
       return redirect("ok", "item_deleted");
     }
 
-    // Several rows ticked in a list: change their state, or delete them.
-    case "bulk_set":
+    // Several rows ticked in the Novedades list: delete them for good.
     case "bulk_delete": {
       const ids = idsFromForm(form, "ids");
       if (ids.length === 0) return redirect("error", "nothing_selected");
-      if (intent === "bulk_delete") {
-        const { error } = await scope(supabase.from("report_items").delete().in("id", ids));
-        if (error) {
-          console.error("[internal/items] bulk delete failed:", error);
-          return redirect("error", "server");
-        }
-        return redirect("ok", "items_deleted");
-      }
-      const to = String(form.get("to") ?? "") as Visibility;
-      if (!VISIBILITY_VALUES.includes(to)) return redirect("error", "invalid");
-      const { error } = await scope(supabase.from("report_items").update({ visibility: to }).in("id", ids));
+      const { error } = await scope(supabase.from("report_items").delete().in("id", ids));
       if (error) {
-        console.error("[internal/items] bulk set failed:", error);
+        console.error("[internal/items] bulk delete failed:", error);
         return redirect("error", "server");
       }
-      return redirect("ok", "items_updated");
+      return redirect("ok", "items_deleted");
     }
 
     // The report's checklist: every listed item that is ticked goes in, every one that
