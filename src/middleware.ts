@@ -63,5 +63,5 @@ export const onRequest = defineMiddleware(async (context, next) => {
   }
 
   const isEndpoint = pathname.startsWith("/internal/auth/");
-  return finish(await (isEndpoint ? next() : next(PAGE_REWRITE_PREFIX + pathname)));
+  return finish(await (isEndpoint ? next() : next(PAGE_REWRITE_PREFIX + pathname + context.url.search)));
 });
