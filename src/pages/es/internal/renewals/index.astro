@@ -1,6 +1,6 @@
 ---
 // Renewals list: counters by state, filters, and a quick "Renovar" per row.
-import { CalendarClock, CheckCheck, ExternalLink, FilterX, Plus, Search, TriangleAlert } from "@lucide/astro";
+import { Bell, CalendarClock, CheckCheck, ExternalLink, FilterX, Plus, Search, TriangleAlert } from "@lucide/astro";
 import InternalLayout from "../../../../layouts/InternalLayout.astro";
 import {
   CATEGORIES,
@@ -30,6 +30,7 @@ const { data, error: loadError } = await Astro.locals.supabase
   .returns<Renewal[]>();
 
 const all = data ?? [];
+const uncovered = all.filter((r) => r.alert_state !== "cancelled" && !r.has_recipients).length;
 const count = (s: AlertState) => all.filter((r) => r.alert_state === s).length;
 const needle = q.toLowerCase();
 
@@ -69,7 +70,10 @@ const error = errorMessages[params.get("error") ?? ""];
         <h1 class="text-2xl font-semibold">Vencimientos</h1>
         <p class="text-muted-foreground">Dominios, hosting, certificados y licencias que hay que renovar.</p>
       </div>
-      <a href="/internal/renewals/new" class="btn"><Plus /> Nuevo vencimiento</a>
+      <div class="flex flex-wrap gap-2">
+        <a href="/internal/renewals/alerts" class="btn" data-variant="outline"><Bell /> Avisos</a>
+        <a href="/internal/renewals/new" class="btn"><Plus /> Nuevo vencimiento</a>
+      </div>
     </div>
 
     {ok && <div class="alert"><section>{ok}</section></div>}
@@ -77,6 +81,16 @@ const error = errorMessages[params.get("error") ?? ""];
       <div class="alert" data-variant="destructive">
         <TriangleAlert />
         <section>{error ?? "No pudimos cargar los vencimientos. Intentá de nuevo."}</section>
+      </div>
+    )}
+    {uncovered > 0 && (
+      <div class="alert">
+        <TriangleAlert />
+        <section>
+          {uncovered === 1 ? "1 vencimiento activo no tiene destinatarios" : `${uncovered} vencimientos activos no tienen destinatarios`}:
+          nadie va a recibir avisos de {uncovered === 1 ? "ese" : "esos"}.
+          <a href="/internal/renewals/alerts" class="underline">Configurar avisos</a>
+        </section>
       </div>
     )}
 
@@ -155,6 +169,11 @@ const error = errorMessages[params.get("error") ?? ""];
                     <tr class={r.alert_state === "cancelled" ? "opacity-60" : undefined}>
                       <td>
                         <a href={`/internal/renewals/${r.id}`} class="font-medium hover:underline">{r.name}</a>
+                        {!r.has_recipients && r.alert_state !== "cancelled" && (
+                          <span class="badge ms-2 border-amber-500/60 text-amber-600 dark:text-amber-400" data-variant="outline" title="Nadie va a recibir avisos de este vencimiento">
+                            <TriangleAlert class="size-3" /> Sin destinatarios
+                          </span>
+                        )}
                         <div class="text-muted-foreground text-xs">
                           {categoryLabel(r.category)}{r.provider ? ` · ${r.provider}` : ""} · {periodLabel(r.period_count, r.period_unit).toLowerCase()}
                         </div>

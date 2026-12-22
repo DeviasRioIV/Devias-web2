@@ -8,6 +8,15 @@ import { Ban, CalendarClock, CheckCheck, ExternalLink, History, RotateCcw, Save,
 import RenewalFields from "../../../../components/Internal/RenewalFields.astro";
 import InternalLayout from "../../../../layouts/InternalLayout.astro";
 import {
+  loadMembers,
+  loadRecipients,
+  parseRecipients,
+  recipientLabels,
+  recipientsFromForm,
+  saveRecipients,
+  type RecipientsValue,
+} from "../../../../lib/internal/recipients";
+import {
   STATE_META,
   categoryLabel,
   firstIssue,
@@ -38,6 +47,7 @@ const here = `/internal/renewals/${id}`;
 const back = (key: "ok" | "error", code: string) => Astro.redirect(`${here}?${key}=${code}`);
 
 let formValues: Partial<RenewalFormValues> | undefined;
+let formRecipients: RecipientsValue | undefined;
 let formError: string | undefined;
 
 if (Astro.request.method === "POST") {
@@ -46,16 +56,25 @@ if (Astro.request.method === "POST") {
 
   if (intent === "update") {
     const parsed = parseRenewalForm(form);
-    if (!parsed.success) {
+    const rawRecipients = recipientsFromForm(form);
+    const parsedRecipients = parseRecipients(rawRecipients);
+    const issue = !parsed.success
+      ? firstIssue(parsed.error)
+      : !parsedRecipients.success
+        ? firstIssue(parsedRecipients.error)
+        : null;
+    if (issue !== null || !parsed.success || !parsedRecipients.success) {
       formValues = renewalFormValues(form);
-      formError = firstIssue(parsed.error);
+      formRecipients = rawRecipients;
+      formError = issue ?? "Revisá los datos ingresados.";
     } else {
       const { error } = await supabase.from("renewals").update(parsed.data).eq("id", id);
       if (error) {
         console.error("[internal/renewals] update failed:", error);
         return back("error", "server");
       }
-      return back("ok", "saved");
+      const saved = await saveRecipients(supabase, id, parsedRecipients.data);
+      return saved ? back("ok", "saved") : back("error", "recipients");
     }
   } else if (intent === "renew") {
     const parsed = parseRenewForm(form);
@@ -96,10 +115,13 @@ if (Astro.request.method === "POST") {
   }
 }
 
-const [{ data: renewal }, { data: events }, { data: clients }] = await Promise.all([
+const [{ data: renewal }, { data: events }, { data: clients }, members, ownRecipients, general] = await Promise.all([
   supabase.from("renewals_overview").select("*").eq("id", id).maybeSingle<Renewal>(),
   supabase.from("renewal_events").select("*").eq("renewal_id", id).order("renewed_on", { ascending: false }).order("created_at", { ascending: false }).returns<RenewalEvent[]>(),
   supabase.from("clients").select("id, name, archived_at").order("name"),
+  loadMembers(supabase),
+  loadRecipients(supabase, id),
+  loadRecipients(supabase, null),
 ]);
 if (!renewal) return Astro.redirect("/internal/renewals?error=not_found");
 
@@ -117,6 +139,7 @@ const errorMessages: Record<string, string> = {
   invalid: "La solicitud no es válida.",
   forbidden: "Solo un super admin puede eliminar vencimientos.",
   amount: "El monto de la renovación no es válido.",
+  recipients: "El vencimiento se guardó, pero no pudimos guardar los destinatarios. Volvé a elegirlos y guardá de nuevo.",
   cancelled: "Un vencimiento cancelado no se puede renovar. Reactivalo primero.",
   server: "Ocurrió un error. Intentá de nuevo.",
 };
@@ -160,6 +183,15 @@ const history = events ?? [];
         <section>{error}</section>
       </div>
     )}
+    {!renewal.has_recipients && !isCancelled && (
+      <div class="alert">
+        <TriangleAlert />
+        <section>
+          Nadie va a recibir avisos de este vencimiento: no tiene destinatarios y la lista general está vacía.
+          Elegí quién en "Quién recibe los avisos", más abajo, o <a href="/internal/renewals/alerts" class="underline">configurá la lista general</a>.
+        </section>
+      </div>
+    )}
 
     <div class="card">
       <header>
@@ -197,7 +229,13 @@ const history = events ?? [];
 
     <form method="post" class="flex flex-col gap-6">
       <input type="hidden" name="intent" value="update" />
-      <RenewalFields values={formValues ?? renewalToFormValues(renewal)} clients={clientOptions} />
+      <RenewalFields
+        values={formValues ?? renewalToFormValues(renewal)}
+        clients={clientOptions}
+        members={members}
+        recipients={formRecipients ?? ownRecipients}
+        generalNames={recipientLabels(general, members)}
+      />
       <div class="pointer-events-none sticky bottom-4 z-10 flex justify-end gap-2">
         <button type="submit" class="btn pointer-events-auto shadow-lg"><Save /> Guardar cambios</button>
       </div>

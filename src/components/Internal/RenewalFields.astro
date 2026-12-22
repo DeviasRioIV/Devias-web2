@@ -6,13 +6,19 @@
 // rows the user grows and shrinks; rows travel as parallel lists (cf_label[] / cf_value[]).
 import { Plus, X } from "@lucide/astro";
 import { CATEGORIES, CURRENCIES, UNITS, type RenewalFormValues } from "../../lib/internal/renewals";
+import type { Member, RecipientsValue } from "../../lib/internal/recipients";
+import RecipientsPicker from "./RecipientsPicker.astro";
 
 interface Props {
   values?: Partial<RenewalFormValues>;
   clients: { id: string; name: string; archived_at: string | null }[];
   autofill?: boolean;
+  members: Member[];
+  recipients: RecipientsValue;
+  /** Names already on the general list (they get every renewal), shown as a note. */
+  generalNames: string[];
 }
-const { values = {}, clients, autofill = false } = Astro.props;
+const { values = {}, clients, autofill = false, members, recipients, generalNames } = Astro.props;
 const defaults = Object.fromEntries(
   CATEGORIES.map((c) => [c.value, { count: c.period_count, unit: c.period_unit, notice: c.notice_days }]),
 );
@@ -105,6 +111,24 @@ const labelSuggestions = ["Usuario", "Email de la cuenta", "N.º de cliente", "N
           <input id="r-cost" class="input grow" inputmode="decimal" name="cost" value={values.cost ?? ""} placeholder="Opcional" />
         </div>
       </div>
+    </section>
+  </div>
+
+  <div class="card">
+    <header>
+      <h2>Quién recibe los avisos</h2>
+      <p>Estas personas reciben los avisos de este vencimiento, además de quienes están en la lista general.</p>
+    </header>
+    <section class="flex flex-col gap-4">
+      <RecipientsPicker members={members} value={recipients} />
+      <p class="text-muted-foreground border-t pt-4 text-sm">
+        {generalNames.length > 0 ? (
+          <>Ya reciben <strong>todos</strong> los vencimientos (lista general): {generalNames.join(", ")}. </>
+        ) : (
+          <>La lista general está vacía. </>
+        )}
+        <a href="/internal/renewals/alerts" class="underline">Configurar la lista general</a>
+      </p>
     </section>
   </div>
 

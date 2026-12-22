@@ -1,0 +1,122 @@
+---
+// "Avisos": the general list (people who receive EVERY renewal alert) and a
+// summary of how alerts work. Any panel member can edit the list for now.
+import { ArrowLeft, Bell, Save, TriangleAlert } from "@lucide/astro";
+import RecipientsPicker from "../../../../components/Internal/RecipientsPicker.astro";
+import InternalLayout from "../../../../layouts/InternalLayout.astro";
+import {
+  firstIssueMessage,
+  loadMembers,
+  loadRecipients,
+  parseRecipients,
+  recipientsFromForm,
+  saveRecipients,
+  type RecipientsValue,
+} from "../../../../lib/internal/recipients";
+import { categoryLabel, formatDay, type Renewal } from "../../../../lib/internal/renewals";
+
+export const prerender = false;
+
+const supabase = Astro.locals.supabase;
+let formRecipients: RecipientsValue | undefined;
+let formError: string | undefined;
+
+if (Astro.request.method === "POST") {
+  const form = await Astro.request.formData();
+  const raw = recipientsFromForm(form);
+  const parsed = parseRecipients(raw);
+  if (!parsed.success) {
+    formRecipients = raw;
+    formError = firstIssueMessage(parsed.error);
+  } else {
+    const saved = await saveRecipients(supabase, null, parsed.data);
+    return Astro.redirect(`/internal/renewals/alerts?${saved ? "ok=saved" : "error=server"}`);
+  }
+}
+
+const [members, general, { data: renewals }] = await Promise.all([
+  loadMembers(supabase),
+  loadRecipients(supabase, null),
+  supabase.from("renewals_overview").select("*").neq("alert_state", "cancelled").order("due_on").returns<Renewal[]>(),
+]);
+const uncovered = (renewals ?? []).filter((r) => !r.has_recipients);
+
+const ok = Astro.url.searchParams.get("ok") === "saved" ? "Lista general guardada." : undefined;
+const error = formError ?? (Astro.url.searchParams.get("error") === "server" ? "Ocurrió un error. Intentá de nuevo." : undefined);
+---
+
+<InternalLayout title="Avisos de vencimientos">
+  <div class="flex flex-col gap-6">
+    <div>
+      <a href="/internal/renewals" class="text-muted-foreground hover:text-foreground mb-2 inline-flex items-center gap-1 text-sm">
+        <ArrowLeft class="size-4" /> Vencimientos
+      </a>
+      <h1 class="flex items-center gap-2 text-2xl font-semibold"><Bell class="size-6" /> Avisos de vencimientos</h1>
+      <p class="text-muted-foreground">Quién se entera cuando algo está por vencer o ya venció.</p>
+    </div>
+
+    <div class="alert">
+      <Bell />
+      <section>
+        Los envíos automáticos (mail y notificaciones del navegador) todavía no están activos. Por ahora podés dejar
+        configurados los destinatarios, y se aplican apenas se activen.
+      </section>
+    </div>
+
+    {ok && <div class="alert"><section>{ok}</section></div>}
+    {error && (
+      <div class="alert" data-variant="destructive">
+        <TriangleAlert />
+        <section>{error}</section>
+      </div>
+    )}
+
+    <form method="post" class="card">
+      <header>
+        <h2>Reciben todos los vencimientos</h2>
+        <p>Estas personas reciben los avisos de <strong>todos</strong> los vencimientos. Para avisar a alguien solo de uno puntual, agregalo en ese vencimiento.</p>
+      </header>
+      <section>
+        <RecipientsPicker members={members} value={formRecipients ?? general} />
+      </section>
+      <footer class="flex justify-end">
+        <button type="submit" class="btn"><Save /> Guardar lista general</button>
+      </footer>
+    </form>
+
+    <div class="card">
+      <header>
+        <h2>Vencimientos sin destinatarios</h2>
+        <p>Nadie va a recibir avisos de estos: no tienen a nadie asignado y la lista general está vacía.</p>
+      </header>
+      <section>
+        {uncovered.length === 0 ? (
+          <p class="text-muted-foreground text-sm">Todos los vencimientos activos tienen al menos un destinatario.</p>
+        ) : (
+          <ul class="flex flex-col divide-y rounded-lg border">
+            {uncovered.map((r) => (
+              <li>
+                <a href={`/internal/renewals/${r.id}`} class="hover:bg-accent/40 flex flex-wrap items-center justify-between gap-2 p-3">
+                  <span class="font-medium">{r.name}</span>
+                  <span class="text-muted-foreground text-xs">{categoryLabel(r.category)} · vence {formatDay(r.due_on)}</span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </div>
+
+    <div class="card">
+      <header>
+        <h2>Cómo funcionan los avisos</h2>
+      </header>
+      <section class="text-muted-foreground flex flex-col gap-2 text-sm">
+        <p><strong class="text-foreground">Un solo mail por persona y por día</strong>, con todo lo que le corresponde. Quien está en la lista general y también en un vencimiento puntual lo recibe una sola vez.</p>
+        <p><strong class="text-foreground">Solo cuando hay algo para avisar</strong>, en estos momentos: cuando entra en su ventana de aviso, 7 días antes, 1 día antes, el día del vencimiento, y una vez por semana mientras siga vencido.</p>
+        <p><strong class="text-foreground">Se revisa todas las mañanas</strong> (alrededor de las 9, hora de Argentina).</p>
+        <p>El mail lleva el nombre, la fecha, el cliente y el link para renovar. <strong class="text-foreground">No incluye</strong> los datos adicionales.</p>
+      </section>
+    </div>
+  </div>
+</InternalLayout>

@@ -29,6 +29,8 @@ export type Renewal = {
   cancelled_at: string | null;
   days_remaining: number;
   alert_state: AlertState;
+  /** Someone (this renewal's own list, or the general list) will be told. */
+  has_recipients: boolean;
   created_at: string;
 };
 
