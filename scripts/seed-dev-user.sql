@@ -41,4 +41,16 @@ values (
 insert into public.profiles (id, email, full_name, role)
 values ('11111111-1111-1111-1111-111111111111', 'dev@local.test', 'Dev Local', 'super_admin');
 
+-- Two extra demo members so the recipients picker has people to choose from.
+-- (Local only, same trigger bypass as above. They can't log in: no password.)
+delete from public.profiles where email in ('ana@local.test', 'beto@local.test');
+delete from auth.users where email in ('ana@local.test', 'beto@local.test');
+insert into auth.users (id, instance_id, aud, role, email, email_confirmed_at, raw_app_meta_data, raw_user_meta_data, created_at, updated_at)
+values
+  ('22222222-2222-2222-2222-222222222222', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'ana@local.test', now(), '{"provider":"email","providers":["email"]}', '{"full_name":"Ana Pérez"}', now(), now()),
+  ('33333333-3333-3333-3333-333333333333', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'beto@local.test', now(), '{"provider":"email","providers":["email"]}', '{"full_name":"Beto Gómez"}', now(), now());
+insert into public.profiles (id, email, full_name, role) values
+  ('22222222-2222-2222-2222-222222222222', 'ana@local.test', 'Ana Pérez', 'admin'),
+  ('33333333-3333-3333-3333-333333333333', 'beto@local.test', 'Beto Gómez', 'super_admin');
+
 commit;
