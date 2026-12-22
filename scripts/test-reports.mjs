@@ -1,0 +1,131 @@
+// Checks for src/lib/internal/reports/{dates,parseText,group}.ts. No test runner
+// in this repo:   node scripts/test-reports.mjs      (exit code 1 if anything fails)
+import { addDays, defaultReportTitle, isValidDay, periodLabel, presetRange, todayAR } from "../src/lib/internal/reports/dates.ts";
+import { groupBySection } from "../src/lib/internal/reports/group.ts";
+import { headingName, parseReportText } from "../src/lib/internal/reports/parseText.ts";
+
+let failures = 0;
+const check = (label, actual, expected) => {
+  const ok = JSON.stringify(actual) === JSON.stringify(expected);
+  if (!ok) failures++;
+  console.log(`${ok ? "ok  " : "FAIL"} ${label}${ok ? "" : `\n       got      ${JSON.stringify(actual)}\n       expected ${JSON.stringify(expected)}`}`);
+};
+
+// ---------------------------------------------------------------- dates
+check("hoy en Argentina a las 01:00 UTC todavía es el día anterior", todayAR(new Date("2026-12-23T01:00:00Z")), "2026-12-22");
+check("hoy en Argentina a las 03:00 UTC ya es el día nuevo", todayAR(new Date("2026-12-23T03:00:00Z")), "2026-12-23");
+check("fecha válida", isValidDay("2026-02-28"), true);
+check("30 de febrero no existe", isValidDay("2026-02-30"), false);
+check("año bisiesto", isValidDay("2028-02-29"), true);
+check("formato inválido", isValidDay("2026-2-3"), false);
+check("sumar días cruzando el año", addDays("2026-12-30", 3), "2027-01-02");
+check("restar días cruzando el mes", addDays("2026-03-01", -1), "2026-02-28");
+check("mes pasado desde diciembre", presetRange("last_month", "2026-12-22"), ["2026-11-01", "2026-11-30"]);
+check("mes pasado desde enero (cruza el año)", presetRange("last_month", "2027-01-10"), ["2026-12-01", "2026-12-31"]);
+check("este mes (febrero bisiesto)", presetRange("this_month", "2028-02-10"), ["2028-02-01", "2028-02-29"]);
+check("últimos 30 días incluye hoy", presetRange("last_30", "2026-12-22"), ["2026-11-23", "2026-12-22"]);
+check("este trimestre", presetRange("this_quarter", "2026-11-05"), ["2026-10-01", "2026-12-31"]);
+check("trimestre pasado desde enero", presetRange("last_quarter", "2027-01-15"), ["2026-10-01", "2026-12-31"]);
+check("este año", presetRange("this_year", "2026-06-01"), ["2026-01-01", "2026-12-31"]);
+check("etiqueta: mes completo", periodLabel("2026-10-01", "2026-10-31"), "Octubre 2026");
+check("etiqueta: año completo", periodLabel("2026-01-01", "2026-12-31"), "2026");
+check("etiqueta: dentro de un mes", periodLabel("2026-10-01", "2026-10-15"), "1 al 15 de octubre de 2026");
+check("etiqueta: cruza de mes", periodLabel("2026-10-20", "2026-11-05"), "20 de octubre al 5 de noviembre de 2026");
+check("etiqueta: cruza de año", periodLabel("2026-12-20", "2027-01-05"), "20 de diciembre de 2026 al 5 de enero de 2027");
+check("etiqueta: un solo día", periodLabel("2026-10-15", "2026-10-15"), "15 de octubre de 2026");
+check("título: mes completo", defaultReportTitle("2026-10-01", "2026-10-31"), "Reporte mensual");
+check("título: año completo", defaultReportTitle("2026-01-01", "2026-12-31"), "Reporte anual");
+check("título: período libre", defaultReportTitle("2026-10-01", "2026-10-15"), "Reporte de novedades");
+
+// ---------------------------------------------------------------- headings
+check("encabezado: 'ÁREA GESTIÓN FINANCIERA'", headingName("ÁREA GESTIÓN FINANCIERA"), "Área Gestión Financiera");
+check("encabezado: sigla corta queda en mayúsculas", headingName("DIPRES"), "DIPRES");
+check("encabezado: palabra larga se capitaliza", headingName("MEDITEC"), "Meditec");
+check("encabezado: conectores en minúscula", headingName("APLICACIÓN DE GESTIÓN"), "Aplicación de Gestión");
+
+// ---------------------------------------------------------------- the real sample mail
+const MAIL = `Buen día, estimados:
+Reporte Mensual – Octubre 2026
+ÁREA GESTIÓN FINANCIERA
+Facturación – Cupones mensuales:
+Se corrigió el proceso de facturación en la generación de cupones mensuales dentro del detalle de aportes y subsidios.
+DDJJ de monotributo:
+Se realizó una corrección sobre el proceso mensual de generación de DDJJ de monotributo.
+ÁREA PRESTACIONES
+Liquidaciones – Fecha de cierre:
+Se modificó el ABM de liquidación para grabar la fecha de cierre de la misma.
+Anulación / Modificación de liquidaciones:
+Se modificó el proceso para revertir la fecha de cierre y la fecha de autorización del comprobante.
+Reporte Planilla de Liquidación:
+Se corrigió el reporte para mostrar la información correcta del cierre de la liquidación y de la autorización del comprobante.
+ÁREA BENEFICIARIOS
+Preexistencia Diabetes:
+Se incorporó la preexistencia Diabetes en la ficha del afiliado y del familiar. Asimismo, se agregó el criterio de preexistencia Diabetes al reporte Listado Padrón.
+DIPRES
+Circuito de Pagos360:
+Conforme a lo acordado con las áreas de Gestión Financiera y Prestaciones, se modificó el circuito de Pagos360 para contemplar la posibilidad de aplicar una tasa de interés diferente en casos de alta complejidad (montos superiores a $500.000).
+Incorporación del token:
+El área de Prestaciones aprobó la incorporación del token, que queda pendiente de subir al sistema DIPRES hasta que esté listo el rediseño de la APP.
+APLICACIÓN MÓVIL
+Rediseño de la APP:
+Durante este período se aprobó el rediseño de la aplicación. Se estima que tanto el rediseño como la incorporación del token estarán listos a fin del mes de noviembre.
+
+Quedamos a disposición y atentos ante cualquier inquietud, sugerencia o mejora que consideren necesaria implementar.`;
+
+const mail = parseReportText(MAIL);
+check("mail real: 9 ítems", mail.items.length, 9);
+check("mail real: secciones en orden", [...new Set(mail.items.map((i) => i.section))],
+  ["Área Gestión Financiera", "Área Prestaciones", "Área Beneficiarios", "DIPRES", "Aplicación Móvil"]);
+check("mail real: ítems por sección", mail.items.map((i) => `${i.section}|${i.title}`), [
+  "Área Gestión Financiera|Facturación – Cupones mensuales",
+  "Área Gestión Financiera|DDJJ de monotributo",
+  "Área Prestaciones|Liquidaciones – Fecha de cierre",
+  "Área Prestaciones|Anulación / Modificación de liquidaciones",
+  "Área Prestaciones|Reporte Planilla de Liquidación",
+  "Área Beneficiarios|Preexistencia Diabetes",
+  "DIPRES|Circuito de Pagos360",
+  "DIPRES|Incorporación del token",
+  "Aplicación Móvil|Rediseño de la APP",
+]);
+check("mail real: la descripción queda con su título", mail.items[0].body,
+  "Se corrigió el proceso de facturación en la generación de cupones mensuales dentro del detalle de aportes y subsidios.");
+check("mail real: saludo, encabezado y cierre ignorados", mail.ignored.length, 3);
+check("mail real: el cierre no se pega a la última descripción", mail.items[8].body.includes("Quedamos"), false);
+
+// ---------------------------------------------------------------- edge cases
+const multi = parseReportText("Cambio X:\nPrimera línea.\nSegunda línea.\n\nTercera línea.");
+check("descripción de varias líneas", multi.items[0].body, "Primera línea.\nSegunda línea.\nTercera línea.");
+
+const bullets = parseReportText("- Mejora uno:\n- detalle uno\n• Mejora dos:\n* detalle dos");
+check("viñetas se limpian", bullets.items.map((i) => [i.title, i.body]), [["Mejora uno", "detalle uno"], ["Mejora dos", "detalle dos"]]);
+
+const noTitle = parseReportText("Se actualizó el servidor principal sin interrupciones.");
+check("texto sin título: usa el texto como título", noTitle.items.map((i) => [i.title, i.body]), [["Se actualizó el servidor principal sin interrupciones.", ""]]);
+
+const longNoTitle = parseReportText("Se actualizó el servidor principal y se migraron todas las bases de datos al nuevo proveedor sin cortes de servicio.");
+check("texto largo sin título: se recorta", longNoTitle.items[0].title.endsWith("…") && longNoTitle.items[0].title.length <= 80, true);
+
+const titleOnly = parseReportText("Solo título:\nOtro título:\ncon texto");
+check("título sin descripción se conserva", titleOnly.items.map((i) => [i.title, i.body]), [["Solo título", ""], ["Otro título", "con texto"]]);
+
+const noSection = parseReportText("Item suelto:\ntexto");
+check("sin encabezado: sección nula", noSection.items[0].section, null);
+
+const sentenceUpper = parseReportText("SE CORRIGIÓ EL PROCESO.\nOtro:\ntexto");
+check("una oración en mayúsculas con punto NO es encabezado", sentenceUpper.items[0].section, null);
+
+const areaColon = parseReportText("Área Soporte:\nTicket:\narreglado");
+check("'Área X:' con dos puntos también es encabezado", areaColon.items.map((i) => [i.section, i.title]), [["Área Soporte", "Ticket"]]);
+
+check("texto vacío", parseReportText("   \n\n").items.length, 0);
+check("CRLF de Windows", parseReportText("ÁREA X\r\nTítulo:\r\ntexto\r\n").items.map((i) => [i.section, i.title, i.body]), [["Área X", "Título", "texto"]]);
+
+// ---------------------------------------------------------------- grouping
+const it = (id, section, position, date = "2026-10-01") => ({ id, section, position, item_date: date });
+const groups = groupBySection([it("a", "Beta", 3), it("b", null, 1), it("c", "Alfa", 2), it("d", "Beta", 4), it("e", "Alfa", 0, "2026-10-05")]);
+check("secciones en el orden en que se cargaron; sin sección al final",
+  groups.map((g) => `${g.label}:${g.items.map((i) => i.id).join("")}`), ["Alfa:ec", "Beta:ad", "Otras novedades:b"]);
+check("sin ítems", groupBySection([]), []);
+
+console.log(failures === 0 ? "\nTODO OK" : `\n${failures} FALLA(S)`);
+process.exit(failures === 0 ? 0 : 1);
