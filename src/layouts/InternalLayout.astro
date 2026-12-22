@@ -9,7 +9,7 @@ import InternalBase from "./InternalBase.astro";
 interface Props {
   title?: string;
   /** Shown as a toast when the page loads (result of the action that redirected here). */
-  toast?: ToastMessage;
+  toast?: ToastMessage | ToastMessage[];
 }
 const { title = "Panel interno", toast } = Astro.props;
 const profile = Astro.locals.profile;

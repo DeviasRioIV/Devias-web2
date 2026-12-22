@@ -8,6 +8,7 @@ import { Archive, ArchiveRestore, ArrowLeft, ImageOff, Mail, Phone, Save, Trash2
 import ClientFields from "../../../../components/Internal/ClientFields.astro";
 import ContactFields from "../../../../components/Internal/ContactFields.astro";
 import InternalLayout from "../../../../layouts/InternalLayout.astro";
+import { flashToasts } from "../../../../lib/internal/flash";
 import {
   removeAllClientLogos,
   removeClientLogo,
@@ -174,13 +175,15 @@ const errorMessages: Record<string, string> = {
 const okCode = Astro.url.searchParams.get("ok") ?? "";
 const errCode = Astro.url.searchParams.get("error") ?? "";
 const ok = okMessages[okCode];
-const error = formError ?? errorMessages[errCode];
+// A validation error re-renders the form with what was typed: it stays inline.
+// The result of an action that redirected here is shown as a toast.
+const flashError = errorMessages[errCode];
 
 const archived = Boolean(client.archived_at);
 const list = contacts ?? [];
 ---
 
-<InternalLayout title={client.name}>
+<InternalLayout title={client.name} toast={flashToasts(ok, flashError)}>
   <div class="flex flex-col gap-6">
     <div class="flex flex-wrap items-start justify-between gap-3">
       <div>
@@ -209,11 +212,10 @@ const list = contacts ?? [];
       </form>
     </div>
 
-    {ok && <div class="alert"><section>{ok}</section></div>}
-    {error && (
+    {formError && (
       <div class="alert" data-variant="destructive">
         <TriangleAlert />
-        <section>{error}</section>
+        <section>{formError}</section>
       </div>
     )}
 

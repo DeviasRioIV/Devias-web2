@@ -14,12 +14,13 @@ export interface ToastMessage {
 }
 
 interface Props {
-  toast?: ToastMessage;
+  toast?: ToastMessage | ToastMessage[];
 }
 const { toast } = Astro.props;
+const toasts = toast === undefined ? [] : Array.isArray(toast) ? toast : [toast];
 ---
 
-<div id="toaster" class="toaster" data-align="end" data-toast={toast ? JSON.stringify(toast) : undefined}></div>
+<div id="toaster" class="toaster" data-align="end" data-toast={toasts.length > 0 ? JSON.stringify(toasts) : undefined}></div>
 
 <script>
   type Config = { category?: string; title: string; description?: string; duration?: number };
@@ -38,7 +39,8 @@ const { toast } = Astro.props;
 
   const initial = toaster?.dataset.toast;
   if (initial) {
-    (window as unknown as { toast: (config: Config) => void }).toast(JSON.parse(initial) as Config);
+    const show = (window as unknown as { toast: (config: Config) => void }).toast;
+    for (const config of JSON.parse(initial) as Config[]) show(config);
     const url = new URL(location.href);
     if (url.searchParams.has("ok") || url.searchParams.has("error")) {
       url.searchParams.delete("ok");

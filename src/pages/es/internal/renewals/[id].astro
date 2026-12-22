@@ -7,6 +7,7 @@
 import { Ban, CalendarClock, CheckCheck, ExternalLink, History, RotateCcw, Save, Trash2, TriangleAlert, ArrowLeft } from "@lucide/astro";
 import RenewalFields from "../../../../components/Internal/RenewalFields.astro";
 import InternalLayout from "../../../../layouts/InternalLayout.astro";
+import { flashToasts } from "../../../../lib/internal/flash";
 import {
   loadMembers,
   loadRecipients,
@@ -144,14 +145,16 @@ const errorMessages: Record<string, string> = {
   server: "Ocurrió un error. Intentá de nuevo.",
 };
 const ok = okMessages[Astro.url.searchParams.get("ok") ?? ""];
-const error = formError ?? errorMessages[Astro.url.searchParams.get("error") ?? ""];
+// A validation error re-renders the form with what was typed: it stays inline.
+// The result of an action that redirected here is shown as a toast.
+const flashError = errorMessages[Astro.url.searchParams.get("error") ?? ""];
 
 const meta = STATE_META[renewal.alert_state];
 const isCancelled = renewal.alert_state === "cancelled";
 const history = events ?? [];
 ---
 
-<InternalLayout title={renewal.name}>
+<InternalLayout title={renewal.name} toast={flashToasts(ok, flashError)}>
   <div class="flex flex-col gap-6">
     <div class="flex flex-wrap items-start justify-between gap-3">
       <div>
@@ -176,11 +179,10 @@ const history = events ?? [];
       </form>
     </div>
 
-    {ok && <div class="alert"><section>{ok}</section></div>}
-    {error && (
+    {formError && (
       <div class="alert" data-variant="destructive">
         <TriangleAlert />
-        <section>{error}</section>
+        <section>{formError}</section>
       </div>
     )}
     {!renewal.has_recipients && !isCancelled && (
