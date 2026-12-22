@@ -1,9 +1,15 @@
 ---
-// "Avisos": the general list (people who receive EVERY renewal alert) and a
-// summary of how alerts work. Any panel member can edit the list for now.
-import { ArrowLeft, Bell, Save, TriangleAlert } from "@lucide/astro";
+// "Avisos": who receives the renewal alerts (the general list), tools to see and
+// test the email without sending it to anybody else, and how it all works.
+// Any panel member can edit the general list for now.
+import { ArrowLeft, Bell, Mail, Save, Send, TriangleAlert } from "@lucide/astro";
 import RecipientsPicker from "../../../../components/Internal/RecipientsPicker.astro";
 import InternalLayout from "../../../../layouts/InternalLayout.astro";
+import { renderDigestEmail } from "../../../../lib/internal/alerts/emailTemplate";
+import { buildPlan, milestoneLabel, type Plan } from "../../../../lib/internal/alerts/plan";
+import { buildPreviewDigest } from "../../../../lib/internal/alerts/preview";
+import { fallbackEmailsFromEnv } from "../../../../lib/internal/alerts/run";
+import { mailMode, sendMail, siteBaseUrl } from "../../../../lib/internal/alerts/send";
 import {
   firstIssueMessage,
   loadMembers,
@@ -14,35 +20,80 @@ import {
   type RecipientsValue,
 } from "../../../../lib/internal/recipients";
 import { categoryLabel, formatDay, type Renewal } from "../../../../lib/internal/renewals";
+import { readEnv } from "../../../../lib/supabase";
 
 export const prerender = false;
 
 const supabase = Astro.locals.supabase;
+const me = Astro.locals.profile!;
+const mode = mailMode();
+const baseUrl = siteBaseUrl(Astro.url);
+const previewAs = Astro.url.searchParams.get("as") === "external" ? "external" : "member";
+
 let formRecipients: RecipientsValue | undefined;
 let formError: string | undefined;
+let simulation: Plan | undefined;
+let testResult: { kind: "sent" | "preview" | "error"; message: string } | undefined;
+
+const members = await loadMembers(supabase);
 
 if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
-  const raw = recipientsFromForm(form);
-  const parsed = parseRecipients(raw);
-  if (!parsed.success) {
-    formRecipients = raw;
-    formError = firstIssueMessage(parsed.error);
-  } else {
-    const saved = await saveRecipients(supabase, null, parsed.data);
-    return Astro.redirect(`/internal/renewals/alerts?${saved ? "ok=saved" : "error=server"}`);
+  const intent = String(form.get("intent") ?? "");
+
+  if (intent === "save") {
+    const raw = recipientsFromForm(form);
+    const parsed = parseRecipients(raw);
+    if (!parsed.success) {
+      formRecipients = raw;
+      formError = firstIssueMessage(parsed.error);
+    } else {
+      const saved = await saveRecipients(supabase, null, parsed.data);
+      return Astro.redirect(`/internal/renewals/alerts?${saved ? "ok=saved" : "error=server"}`);
+    }
+  } else if (intent === "simulate") {
+    // Read-only: what the next daily run would send, to whom. Nothing goes out.
+    try {
+      simulation = await buildPlan(supabase, {
+        profiles: members,
+        fallbackEmails: fallbackEmailsFromEnv(readEnv("ALERT_EMAIL_TO")),
+      });
+    } catch (err) {
+      console.error("[internal/alerts] simulation failed:", err);
+      formError = "No pudimos simular el envío. Intentá de nuevo.";
+    }
+  } else if (intent === "send_test") {
+    // A test goes only to the person who pressed the button, and is not logged.
+    const { input } = await buildPreviewDigest(supabase, {
+      recipientName: me.full_name,
+      isMember: true,
+      baseUrl,
+      test: true,
+    });
+    const mail = renderDigestEmail(input);
+    if (mode === "preview") {
+      testResult = { kind: "preview", message: "Modo local: no se envió ningún mail. Mirá la vista previa de abajo, que es exactamente lo que habría llegado." };
+    } else {
+      const result = await sendMail({ to: me.email, ...mail }, mode);
+      testResult = result.ok
+        ? { kind: "sent", message: `Te mandamos un mail de prueba a ${me.email}. Si no lo ves en unos minutos, revisá spam.` }
+        : { kind: "error", message: `No pudimos enviar la prueba: ${result.error}` };
+    }
   }
 }
 
-const [members, general, { data: renewals }] = await Promise.all([
-  loadMembers(supabase),
+const [general, { data: renewals }, { data: lastRun }] = await Promise.all([
   loadRecipients(supabase, null),
   supabase.from("renewals_overview").select("*").neq("alert_state", "cancelled").order("due_on").returns<Renewal[]>(),
+  supabase.from("renewal_alert_runs").select("*").order("ran_at", { ascending: false }).limit(1).maybeSingle(),
 ]);
 const uncovered = (renewals ?? []).filter((r) => !r.has_recipients);
 
 const ok = Astro.url.searchParams.get("ok") === "saved" ? "Lista general guardada." : undefined;
 const error = formError ?? (Astro.url.searchParams.get("error") === "server" ? "Ocurrió un error. Intentá de nuevo." : undefined);
+const fmtDateTime = (iso: string) =>
+  new Date(iso).toLocaleString("es-AR", { dateStyle: "medium", timeStyle: "short", timeZone: "America/Argentina/Buenos_Aires" });
+const previewSrc = `/internal/renewals/alerts/preview${previewAs === "external" ? "?as=external" : ""}`;
 ---
 
 <InternalLayout title="Avisos de vencimientos">
@@ -55,13 +106,15 @@ const error = formError ?? (Astro.url.searchParams.get("error") === "server" ? "
       <p class="text-muted-foreground">Quién se entera cuando algo está por vencer o ya venció.</p>
     </div>
 
-    <div class="alert">
-      <Bell />
-      <section>
-        Los envíos automáticos (mail y notificaciones del navegador) todavía no están activos. Por ahora podés dejar
-        configurados los destinatarios, y se aplican apenas se activen.
-      </section>
-    </div>
+    {mode === "preview" && (
+      <div class="alert">
+        <Mail />
+        <section>
+          <strong>Modo local:</strong> el sistema no envía mails (así no se le escribe a nadie por error desde esta máquina).
+          Podés ver cómo queda el mail y simular qué se enviaría. En producción los envía de verdad cada mañana.
+        </section>
+      </div>
+    )}
 
     {ok && <div class="alert"><section>{ok}</section></div>}
     {error && (
@@ -72,6 +125,7 @@ const error = formError ?? (Astro.url.searchParams.get("error") === "server" ? "
     )}
 
     <form method="post" class="card">
+      <input type="hidden" name="intent" value="save" />
       <header>
         <h2>Reciben todos los vencimientos</h2>
         <p>Estas personas reciben los avisos de <strong>todos</strong> los vencimientos. Para avisar a alguien solo de uno puntual, agregalo en ese vencimiento.</p>
@@ -86,8 +140,99 @@ const error = formError ?? (Astro.url.searchParams.get("error") === "server" ? "
 
     <div class="card">
       <header>
+        <h2>Cómo se ve el mail</h2>
+        <p>Vista previa con los vencimientos de hoy (o con ejemplos si no hay ninguno). Es solo una muestra: no se envía ni se registra.</p>
+      </header>
+      <section class="flex flex-col gap-4">
+        <div class="flex flex-wrap gap-2">
+          <a href="/internal/renewals/alerts" class="btn" data-size="sm" data-variant={previewAs === "member" ? "default" : "outline"}>Como miembro del panel</a>
+          <a href="/internal/renewals/alerts?as=external" class="btn" data-size="sm" data-variant={previewAs === "external" ? "default" : "outline"}>Como email externo (sin links al panel)</a>
+        </div>
+        <iframe src={previewSrc} title="Vista previa del mail de aviso" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" class="h-[760px] w-full rounded-lg border bg-white" loading="lazy"></iframe>
+        <form method="post" class="flex flex-wrap items-center gap-3">
+          <input type="hidden" name="intent" value="send_test" />
+          <button type="submit" class="btn" data-variant="outline"><Send /> Mandarme una prueba</button>
+          <span class="text-muted-foreground text-sm">Llega solo a {me.email}. No avisa a nadie más.</span>
+        </form>
+        {testResult && (
+          <div class="alert" data-variant={testResult.kind === "error" ? "destructive" : undefined}>
+            {testResult.kind === "error" ? <TriangleAlert /> : <Mail />}
+            <section>{testResult.message}</section>
+          </div>
+        )}
+      </section>
+    </div>
+
+    <div class="card">
+      <header>
+        <h2>Qué se enviaría ahora</h2>
+        <p>Simula la próxima revisión diaria con los datos actuales: a quién le tocaría un mail y por qué. No envía nada.</p>
+      </header>
+      <section class="flex flex-col gap-4">
+        <form method="post">
+          <input type="hidden" name="intent" value="simulate" />
+          <button type="submit" class="btn" data-variant="outline"><Bell /> Simular el próximo envío</button>
+        </form>
+        {simulation && (
+          <div class="flex flex-col gap-3">
+            <p class="text-muted-foreground text-sm">
+              {simulation.checked} {simulation.checked === 1 ? "vencimiento" : "vencimientos"} vencido(s) o por vencer ·
+              {simulation.dueForAlert === 0 ? " ninguno toca aviso hoy." : ` ${simulation.dueForAlert} ${simulation.dueForAlert === 1 ? "toca" : "tocan"} aviso hoy.`}
+              {simulation.uncovered > 0 && ` ${simulation.uncovered} sin destinatarios (irían al contacto de respaldo).`}
+            </p>
+            {simulation.recipients.length === 0 ? (
+              <p class="text-sm">Hoy no se mandaría ningún mail.</p>
+            ) : (
+              <div class="table-container">
+                <table class="table">
+                  <thead><tr><th>Destinatario</th><th>Recibiría</th></tr></thead>
+                  <tbody>
+                    {simulation.recipients.map((r) => (
+                      <tr>
+                        <td class="align-top">
+                          <div class="font-medium">{r.name ?? r.email}</div>
+                          {r.name && <div class="text-muted-foreground text-xs">{r.email}</div>}
+                          <span class="badge mt-1" data-variant="secondary">{r.items.every((i) => i.uncovered) ? "Respaldo" : r.isMember ? "Miembro" : "Email externo"}</span>
+                        </td>
+                        <td>
+                          <ul class="flex flex-col gap-1 text-sm">
+                            {r.items.map((i) => (
+                              <li><span class="font-medium">{i.renewal.name}</span> <span class="text-muted-foreground">· {milestoneLabel(i.milestone)}</span></li>
+                            ))}
+                          </ul>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+    </div>
+
+    <div class="card">
+      <header>
+        <h2>Último control automático</h2>
+      </header>
+      <section class="text-sm">
+        {lastRun ? (
+          <p>
+            {fmtDateTime(lastRun.ran_at)} · {lastRun.mails_sent} {lastRun.mails_sent === 1 ? "mail enviado" : "mails enviados"}
+            {lastRun.mails_failed > 0 && <span class="text-destructive"> · {lastRun.mails_failed} con error (se reintentan en la próxima corrida)</span>}
+            {lastRun.mails_sent === 0 && lastRun.mails_failed === 0 && " · no había nada para avisar"}
+          </p>
+        ) : (
+          <p class="text-muted-foreground">Todavía no corrió ningún control automático.</p>
+        )}
+      </section>
+    </div>
+
+    <div class="card">
+      <header>
         <h2>Vencimientos sin destinatarios</h2>
-        <p>Nadie va a recibir avisos de estos: no tienen a nadie asignado y la lista general está vacía.</p>
+        <p>Nadie va a recibir avisos de estos: no tienen a nadie asignado y la lista general está vacía. Los avisos de estos van al contacto de respaldo (<code>ALERT_EMAIL_TO</code>).</p>
       </header>
       <section>
         {uncovered.length === 0 ? (
@@ -114,7 +259,7 @@ const error = formError ?? (Astro.url.searchParams.get("error") === "server" ? "
       <section class="text-muted-foreground flex flex-col gap-2 text-sm">
         <p><strong class="text-foreground">Un solo mail por persona y por día</strong>, con todo lo que le corresponde. Quien está en la lista general y también en un vencimiento puntual lo recibe una sola vez.</p>
         <p><strong class="text-foreground">Solo cuando hay algo para avisar</strong>, en estos momentos: cuando entra en su ventana de aviso, 7 días antes, 1 día antes, el día del vencimiento, y una vez por semana mientras siga vencido.</p>
-        <p><strong class="text-foreground">Se revisa todas las mañanas</strong> (alrededor de las 9, hora de Argentina).</p>
+        <p><strong class="text-foreground">Se revisa todas las mañanas</strong> (alrededor de las 9, hora de Argentina). Si un día falla, se recupera en la siguiente corrida.</p>
         <p>El mail lleva el nombre, la fecha, el cliente y el link para renovar. <strong class="text-foreground">No incluye</strong> los datos adicionales.</p>
       </section>
     </div>
