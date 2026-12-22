@@ -58,9 +58,9 @@ if (Astro.request.method === "POST") {
 
     <form method="post" class="flex flex-col gap-6">
       <RenewalFields values={values} clients={clients ?? []} autofill />
-      <div class="bg-card sticky bottom-4 z-10 flex justify-end gap-2 rounded-lg border p-3 shadow-md">
-        <a href="/internal/renewals" class="btn" data-variant="outline">Cancelar</a>
-        <button type="submit" class="btn"><Save /> Crear vencimiento</button>
+      <div class="pointer-events-none sticky bottom-4 z-10 flex justify-end gap-2">
+        <a href="/internal/renewals" class="btn pointer-events-auto shadow-lg" data-variant="outline">Cancelar</a>
+        <button type="submit" class="btn pointer-events-auto shadow-lg"><Save /> Crear vencimiento</button>
       </div>
     </form>
   </div>

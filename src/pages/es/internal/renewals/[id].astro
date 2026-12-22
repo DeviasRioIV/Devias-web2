@@ -198,8 +198,8 @@ const history = events ?? [];
     <form method="post" class="flex flex-col gap-6">
       <input type="hidden" name="intent" value="update" />
       <RenewalFields values={formValues ?? renewalToFormValues(renewal)} clients={clientOptions} />
-      <div class="bg-card sticky bottom-4 z-10 flex justify-end gap-2 rounded-lg border p-3 shadow-md">
-        <button type="submit" class="btn"><Save /> Guardar cambios</button>
+      <div class="pointer-events-none sticky bottom-4 z-10 flex justify-end gap-2">
+        <button type="submit" class="btn pointer-events-auto shadow-lg"><Save /> Guardar cambios</button>
       </div>
     </form>
 
