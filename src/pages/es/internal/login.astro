@@ -41,6 +41,11 @@ const error = messages[Astro.url.searchParams.get("error") ?? ""];
           </svg>
           Continuar con Google
         </a>
+        {import.meta.env.DEV && (
+          <a href="/internal/auth/dev-login" class="btn w-full" data-variant="outline">
+            Entrar como dev (solo local)
+          </a>
+        )}
       </section>
     </div>
   </main>
