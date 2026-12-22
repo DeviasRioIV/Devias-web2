@@ -123,4 +123,10 @@ export function firstIssue(error: z.ZodError): string {
 }
 
 export const formatDate = (iso: string) =>
-  new Date(iso).toLocaleDateString("es-AR", { day: "numeric", month: "short", year: "numeric" });
+  new Date(iso).toLocaleDateString("es-AR", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    // The server runs in UTC: without this, something created at 22:00 in Argentina shows tomorrow's date.
+    timeZone: "America/Argentina/Buenos_Aires",
+  });
