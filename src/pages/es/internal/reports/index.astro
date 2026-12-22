@@ -1,0 +1,178 @@
+---
+// Reports list: how many items each has and whether the client has been told.
+// Filters: client and delivery state (?client=<id>&state=sent|unsent|changed).
+import { CircleCheck, FileText, Plus, TriangleAlert } from "@lucide/astro";
+import PeriodPicker from "../../../../components/Internal/PeriodPicker.astro";
+import ReportsTabs from "../../../../components/Internal/ReportsTabs.astro";
+import InternalLayout from "../../../../layouts/InternalLayout.astro";
+import { flashToasts } from "../../../../lib/internal/flash";
+import { formatDate, uuidSchema } from "../../../../lib/internal/clients";
+import { PRESETS, isValidDay, periodLabel, presetRange, todayAR } from "../../../../lib/internal/reports/dates";
+
+export const prerender = false;
+
+const supabase = Astro.locals.supabase;
+const params = Astro.url.searchParams;
+const clientFilter = uuidSchema.safeParse(params.get("client"));
+const STATES = [
+  { value: "sent", label: "Enviados" },
+  { value: "changed", label: "Con cambios sin reenviar" },
+  { value: "unsent", label: "Sin enviar" },
+] as const;
+const state = STATES.find((s) => s.value === params.get("state"))?.value ?? null;
+const fromParam = params.get("from") ?? "";
+const toParam = params.get("to") ?? "";
+const from = isValidDay(fromParam) ? fromParam : null;
+const to = isValidDay(toParam) ? toParam : null;
+// These characters mean something inside a PostgREST filter: drop them rather than escape.
+const q = (params.get("q") ?? "").replace(/[,()*\\%_]/g, " ").replace(/\s+/g, " ").trim().slice(0, 80);
+const presets = PRESETS.map((p) => ({ ...p, range: presetRange(p.value, todayAR()) }));
+
+type Row = {
+  id: string;
+  title: string;
+  client_id: string;
+  client_name: string;
+  period_start: string;
+  period_end: string;
+  items_count: number;
+  last_sent_at: string | null;
+  last_channel: "email" | "manual" | null;
+  deliveries_count: number;
+  changed_since_sent: boolean;
+};
+
+let query = supabase
+  .from("reports_overview")
+  .select("id, title, client_id, client_name, period_start, period_end, items_count, last_sent_at, last_channel, deliveries_count, changed_since_sent")
+  .order("period_end", { ascending: false })
+  .order("created_at", { ascending: false })
+  .limit(300);
+if (clientFilter.success) query = query.eq("client_id", clientFilter.data);
+if (state === "unsent") query = query.eq("deliveries_count", 0);
+if (state === "sent") query = query.gt("deliveries_count", 0).eq("changed_since_sent", false);
+// Reports whose period overlaps the chosen range (not only the ones fully inside it).
+if (from) query = query.gte("period_end", from);
+if (to) query = query.lte("period_start", to);
+if (q) query = query.or(`title.ilike.%${q}%,client_name.ilike.%${q}%`);
+if (state === "changed") query = query.eq("changed_since_sent", true);
+
+const [{ data, error: loadError }, { data: clients }] = await Promise.all([
+  query.returns<Row[]>(),
+  supabase.from("clients").select("id, name").is("archived_at", null).order("name"),
+]);
+const reports = data ?? [];
+const active = clientFilter.success || state !== null || from !== null || to !== null || q !== "";
+
+const okMessages: Record<string, string> = { deleted: "Reporte eliminado. Sus ítems se conservan en el cliente." };
+const errorMessages: Record<string, string> = { not_found: "No encontramos ese reporte." };
+const ok = okMessages[params.get("ok") ?? ""];
+const error = errorMessages[params.get("error") ?? ""];
+const newHref = clientFilter.success ? `/internal/reports/new?client=${clientFilter.data}` : "/internal/reports/new";
+---
+
+<InternalLayout title="Reportes" toast={flashToasts(ok, error)}>
+  <div class="flex flex-col gap-6">
+    <div class="flex flex-wrap items-start justify-between gap-3">
+      <div>
+        <h1 class="text-2xl font-semibold">Reportes</h1>
+        <p class="text-muted-foreground">Lo que trabajamos para cada cliente en un período, listo para revisar y enviar.</p>
+      </div>
+      <a href={newHref} class="btn"><Plus /> Nuevo reporte</a>
+    </div>
+
+    <div>
+      <ReportsTabs current="reports" />
+
+      {loadError && (
+        <div class="alert mb-4" data-variant="destructive">
+          <TriangleAlert />
+          <section>No pudimos cargar los reportes. Intentá de nuevo.</section>
+        </div>
+      )}
+
+      <form method="get" class="card mb-4">
+        <section class="flex flex-col gap-4">
+          <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <div class="field">
+              <label for="f-client" class="label">Cliente</label>
+              <select id="f-client" name="client" class="select w-full">
+                <option value="">Todos los clientes</option>
+                {(clients ?? []).map((c) => (
+                  <option value={c.id} selected={clientFilter.success && clientFilter.data === c.id}>{c.name}</option>
+                ))}
+              </select>
+            </div>
+            <div class="field">
+              <label for="f-state" class="label">Envío</label>
+              <select id="f-state" name="state" class="select w-full">
+                <option value="">Todos</option>
+                {STATES.map((s) => <option value={s.value} selected={state === s.value}>{s.label}</option>)}
+              </select>
+            </div>
+            <div class="field sm:col-span-2 lg:col-span-1">
+              <label for="f-q" class="label">Buscar por título o cliente</label>
+              <input id="f-q" class="input" name="q" maxlength="80" value={q} placeholder="Por ejemplo: octubre" />
+            </div>
+          </div>
+          <div>
+            <p class="label mb-2">Período del reporte <span class="text-muted-foreground font-normal">(muestra los que se superponen con estas fechas)</span></p>
+            <PeriodPicker start={from ?? ""} end={to ?? ""} presets={presets} startName="from" endName="to" required={false} />
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <button type="submit" class="btn">Filtrar</button>
+            {active && <a href="/internal/reports" class="btn" data-variant="outline">Limpiar filtros</a>}
+          </div>
+        </section>
+      </form>
+
+      <div class="card">
+        <section class="p-0">
+          {reports.length === 0 ? (
+            <div class="flex flex-col items-center gap-3 p-10 text-center">
+              <FileText class="text-muted-foreground size-8" />
+              <p class="text-muted-foreground max-w-md text-sm">
+                {active ? "Ningún reporte coincide con estos filtros." : "Todavía no hay reportes. Un reporte junta las novedades de un cliente en un período, y desde ahí las corregís y lo enviás."}
+              </p>
+              {!active && <a href={newHref} class="btn" data-size="sm"><Plus /> Crear el primero</a>}
+            </div>
+          ) : (
+            <div class="table-container">
+              <table class="table">
+                <thead>
+                  <tr><th>Reporte</th><th>Cliente</th><th>Período</th><th class="text-right">Novedades</th><th>Envío</th></tr>
+                </thead>
+                <tbody>
+                  {reports.map((r) => (
+                    <tr>
+                      <td><a href={`/internal/reports/${r.id}`} class="font-medium hover:underline">{r.title}</a></td>
+                      <td><a href={`/internal/clients/${r.client_id}`} class="hover:underline">{r.client_name}</a></td>
+                      <td class="whitespace-nowrap">{periodLabel(r.period_start, r.period_end)}</td>
+                      <td class="text-right tabular-nums">
+                        {r.items_count === 0 ? <span class="text-muted-foreground">0</span> : r.items_count}
+                      </td>
+                      <td class="whitespace-nowrap">
+                        {r.deliveries_count === 0 ? (
+                          <span class="text-muted-foreground text-sm">Sin enviar</span>
+                        ) : (
+                          <span class="inline-flex flex-wrap items-center gap-2">
+                            <span class="inline-flex items-center gap-1 text-sm text-emerald-600 dark:text-emerald-400" title={r.last_channel === "email" ? "Enviado por mail" : "Comunicado por otro medio"}>
+                              <CircleCheck class="size-4" /> {r.last_channel === "email" ? "Enviado" : "Comunicado"} {formatDate(r.last_sent_at!)}
+                            </span>
+                            {r.changed_since_sent && (
+                              <span class="badge border-amber-500/60 text-amber-600 dark:text-amber-400" data-variant="outline" title="Se editó después del último envío">Cambios sin enviar</span>
+                            )}
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      </div>
+    </div>
+  </div>
+</InternalLayout>

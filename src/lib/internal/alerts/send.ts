@@ -20,8 +20,11 @@ export function mailMode(): MailMode {
 
 export type SendResult = { ok: true; skipped: boolean } | { ok: false; error: string };
 
+/** An inline image: referenced from the HTML as <img src="cid:CONTENT_ID">. */
+export type MailAttachment = { filename: string; content: Buffer; contentId: string; contentType: string };
+
 export async function sendMail(
-  mail: { to: string; subject: string; html: string; text: string },
+  mail: { to: string; subject: string; html: string; text: string; replyTo?: string; attachments?: MailAttachment[] },
   mode: MailMode = mailMode(),
 ): Promise<SendResult> {
   if (mode === "preview") return { ok: true, skipped: true };

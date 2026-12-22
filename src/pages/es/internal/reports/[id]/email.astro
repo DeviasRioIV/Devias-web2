@@ -1,0 +1,31 @@
+---
+// The report email as a standalone HTML document, for the <iframe sandbox> in the
+// editor ("Ver el mail"). Built from the report as it is right now; never sent.
+import { signedLogoUrls } from "../../../../../lib/internal/clientLogo";
+import { siteBaseUrl } from "../../../../../lib/internal/alerts/send";
+import { uuidSchema } from "../../../../../lib/internal/clients";
+import { renderReportEmail } from "../../../../../lib/internal/reports/emailTemplate";
+import { loadReportSnapshot } from "../../../../../lib/internal/reports/loadSnapshot";
+
+export const prerender = false;
+
+const supabase = Astro.locals.supabase;
+const id = uuidSchema.safeParse(Astro.params.id);
+const loaded = id.success ? await loadReportSnapshot(supabase, id.data) : null;
+if (!loaded) return new Response("Not found", { status: 404 });
+
+const logos = await signedLogoUrls(supabase, [loaded.logoPath]);
+const logoUrl = loaded.logoPath ? logos.get(loaded.logoPath) : undefined;
+const html = renderReportEmail(loaded.snapshot, {
+  baseUrl: siteBaseUrl(Astro.url),
+  logo: logoUrl ? { kind: "url", url: logoUrl } : null,
+}).html.replace("<head>", '<head>\n  <base target="_blank">');
+
+return new Response(html, {
+  headers: {
+    "Content-Type": "text/html; charset=utf-8",
+    "Cache-Control": "private, no-store",
+    "Content-Security-Policy": "default-src 'none'; img-src 'self' http: https: data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'",
+  },
+});
+---

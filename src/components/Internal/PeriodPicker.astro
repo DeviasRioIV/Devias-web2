@@ -1,0 +1,46 @@
+---
+// Start / end dates plus quick presets ("Mes pasado", ...). The preset ranges are
+// computed on the server (Argentina's "today") and the buttons only fill the two
+// inputs, so there is no date math in the browser. Used by the report form
+// (required, period_start / period_end) and by the items filters (optional, from / to).
+interface Props {
+  start: string;
+  end: string;
+  presets: { value: string; label: string; range: [string, string] }[];
+  startName?: string;
+  endName?: string;
+  required?: boolean;
+}
+const { start, end, presets, startName = "period_start", endName = "period_end", required = true } = Astro.props;
+---
+
+<div class="flex flex-col gap-3" data-period-picker>
+  <div class="grid gap-4 sm:grid-cols-2">
+    <div class="field">
+      <label for={`pp-${startName}`} class="label">Desde</label>
+      <input id={`pp-${startName}`} class="input" type="date" name={startName} required={required} value={start} data-pp-start />
+    </div>
+    <div class="field">
+      <label for={`pp-${endName}`} class="label">Hasta</label>
+      <input id={`pp-${endName}`} class="input" type="date" name={endName} required={required} value={end} data-pp-end />
+    </div>
+  </div>
+  <div class="flex flex-wrap gap-2">
+    {presets.map((p) => (
+      <button type="button" class="btn" data-variant="outline" data-size="sm" data-from={p.range[0]} data-to={p.range[1]}>{p.label}</button>
+    ))}
+  </div>
+</div>
+
+<script>
+  document.querySelectorAll<HTMLElement>("[data-period-picker]").forEach((box) => {
+    const start = box.querySelector<HTMLInputElement>("[data-pp-start]")!;
+    const end = box.querySelector<HTMLInputElement>("[data-pp-end]")!;
+    box.addEventListener("click", (event) => {
+      const button = (event.target as HTMLElement).closest<HTMLButtonElement>("button[data-from]");
+      if (!button) return;
+      start.value = button.dataset.from!;
+      end.value = button.dataset.to!;
+    });
+  });
+</script>

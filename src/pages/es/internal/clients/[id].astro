@@ -9,6 +9,7 @@ import ClientFields from "../../../../components/Internal/ClientFields.astro";
 import ContactFields from "../../../../components/Internal/ContactFields.astro";
 import InternalLayout from "../../../../layouts/InternalLayout.astro";
 import { flashToasts } from "../../../../lib/internal/flash";
+import { periodLabel } from "../../../../lib/internal/reports/dates";
 import {
   removeAllClientLogos,
   removeClientLogo,
@@ -141,10 +142,17 @@ if (Astro.request.method === "POST") {
   }
 }
 
-const [{ data: client }, { data: contacts }, { data: renewals }] = await Promise.all([
+const [{ data: client }, { data: contacts }, { data: renewals }, { data: reports }] = await Promise.all([
   supabase.from("clients").select("*").eq("id", clientId).maybeSingle<Client>(),
   supabase.from("client_contacts").select("*").eq("client_id", clientId).order("created_at").returns<ClientContact[]>(),
   supabase.from("renewals_overview").select("*").eq("client_id", clientId).neq("alert_state", "cancelled").order("due_on").returns<Renewal[]>(),
+  supabase
+    .from("reports")
+    .select("id, title, period_start, period_end")
+    .eq("client_id", clientId)
+    .order("period_end", { ascending: false })
+    .limit(10)
+    .returns<{ id: string; title: string; period_start: string; period_end: string }[]>(),
 ]);
 if (!client) return Astro.redirect("/internal/clients?error=not_found");
 const logoUrl = client.logo_path ? ((await signedLogoUrls(supabase, [client.logo_path])).get(client.logo_path) ?? null) : null;
@@ -258,6 +266,33 @@ const list = contacts ?? [];
               <button type="submit" class="btn" data-variant="outline" data-size="sm"><ImageOff /> Quitar logo</button>
             </form>
           )}
+        </div>
+      </section>
+    </div>
+
+    <div class="card">
+      <header>
+        <h2>Reportes</h2>
+        <p>Lo que trabajamos para este cliente, armado por período.</p>
+      </header>
+      <section class="flex flex-col gap-3">
+        {(reports ?? []).length === 0 ? (
+          <p class="text-muted-foreground text-sm">Todavía no tiene reportes.</p>
+        ) : (
+          <ul class="flex flex-col divide-y rounded-lg border">
+            {(reports ?? []).map((r) => (
+              <li>
+                <a href={`/internal/reports/${r.id}`} class="hover:bg-accent/40 flex flex-wrap items-center justify-between gap-2 p-3">
+                  <span class="font-medium">{r.title}</span>
+                  <span class="text-muted-foreground text-xs">{periodLabel(r.period_start, r.period_end)}</span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        )}
+        <div class="flex flex-wrap gap-2">
+          <a href={`/internal/reports/new?client=${client.id}`} class="btn" data-variant="outline" data-size="sm">Nuevo reporte</a>
+          {(reports ?? []).length > 0 && <a href={`/internal/reports?client=${client.id}`} class="btn" data-variant="ghost" data-size="sm">Ver todos</a>}
         </div>
       </section>
     </div>

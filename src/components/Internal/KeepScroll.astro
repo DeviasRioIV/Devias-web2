@@ -1,0 +1,35 @@
+---
+// Pages whose buttons reload the page (a POST that re-renders or redirects back
+// here) include this so the user lands where they were instead of at the top.
+---
+
+<script>
+  // Every button on the page reloads it. Remember where the user was and put them back there, so the
+  // result shows up right under the button they pressed instead of at the top.
+  const KEY = "alerts-scroll";
+  const save = () => sessionStorage.setItem(KEY, JSON.stringify({ path: location.pathname, y: window.scrollY }));
+
+  document.addEventListener("submit", save);
+  document.addEventListener("click", (event) => {
+    // Same-page links only (the member / external preview toggle).
+    const link = (event.target as HTMLElement).closest("a");
+    if (link && new URL(link.href, location.href).pathname === location.pathname) save();
+  });
+
+  const saved = sessionStorage.getItem(KEY);
+  if (saved) {
+    sessionStorage.removeItem(KEY); // one-shot: a normal visit still starts at the top
+    const { path, y } = JSON.parse(saved);
+    if (path === location.pathname) {
+      history.scrollRestoration = "manual";
+      // The page may not have its final height yet (styles, preview iframe), and the
+      // browser clamps the scroll to the current height: retry each frame until it lands.
+      const started = performance.now();
+      const restore = () => {
+        window.scrollTo({ top: y, left: 0, behavior: "instant" });
+        if (Math.abs(window.scrollY - y) > 2 && performance.now() - started < 2000) requestAnimationFrame(restore);
+      };
+      restore();
+    }
+  }
+</script>

@@ -46,3 +46,25 @@
 html {
   font-family: var(--roboto), system-ui, sans-serif;
 }
+
+/* The report as a sheet of paper: always light (it is what the client sees),
+   whatever theme the panel is in, and clean when printed / saved as PDF. */
+.report-paper {
+  background: #ffffff;
+  color: #10243b;
+  --paper-accent: #00006c;
+  color-scheme: light; /* inputs inside the sheet stay light even in the dark theme */
+}
+.report-paper .paper-muted { color: #5b6b80; }
+.report-paper .paper-rule { background: var(--paper-accent); print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+.report-paper .paper-section { color: var(--paper-accent); }
+@media print {
+  @page { margin: 14mm; }
+  /* The page margin is painted with the html background: without this a dark-theme panel prints black margins. */
+  html, body { background: #ffffff !important; color: #10243b; }
+  /* `color-scheme: dark` also darkens the canvas, i.e. the page margins of the PDF. */
+  html { color-scheme: light !important; }
+  .report-paper { border: 0 !important; box-shadow: none !important; border-radius: 0 !important; padding: 0 !important; max-width: none !important; }
+  .report-paper .paper-item { break-inside: avoid; }
+  .report-paper .paper-section-title { break-after: avoid; }
+}
