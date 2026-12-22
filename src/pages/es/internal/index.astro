@@ -1,11 +1,23 @@
 ---
+import { CalendarClock } from "@lucide/astro";
 import InternalLayout from "../../../layouts/InternalLayout.astro";
+import { STATE_META, categoryLabel, formatDay, relativeDays, type Renewal } from "../../../lib/internal/renewals";
 
 export const prerender = false;
 
 const profile = Astro.locals.profile!;
 const forbidden = Astro.url.searchParams.get("error") === "forbidden";
 const firstName = (profile.full_name ?? profile.email).split(/[\s@]/)[0];
+
+// What needs attention right now: overdue first, then by closest date.
+const { data } = await Astro.locals.supabase
+  .from("renewals_overview")
+  .select("*")
+  .in("alert_state", ["overdue", "due_soon"])
+  .order("due_on")
+  .returns<Renewal[]>();
+const attention = data ?? [];
+const shown = attention.slice(0, 6);
 ---
 
 <InternalLayout title="Inicio">
@@ -20,6 +32,41 @@ const firstName = (profile.full_name ?? profile.email).split(/[\s@]/)[0];
         <section>No tenés permisos para ver esa sección.</section>
       </div>
     )}
+
+    <div class="card">
+      <header>
+        <h2 class="flex items-center gap-2"><CalendarClock class="size-5" /> Vencimientos que requieren atención</h2>
+        <p>
+          {attention.length === 0
+            ? "No hay nada vencido ni por vencer. Todo al día."
+            : `${attention.length} ${attention.length === 1 ? "vencimiento necesita" : "vencimientos necesitan"} que lo revises.`}
+        </p>
+      </header>
+      {attention.length > 0 && (
+        <section class="flex flex-col gap-3">
+          <ul class="flex flex-col divide-y rounded-lg border">
+            {shown.map((r) => (
+              <li>
+                <a href={`/internal/renewals/${r.id}`} class="hover:bg-accent/40 flex flex-wrap items-center justify-between gap-2 p-3">
+                  <span class="min-w-0">
+                    <span class="block truncate font-medium">{r.name}</span>
+                    <span class="text-muted-foreground text-xs">
+                      {categoryLabel(r.category)}{r.client_name ? ` · ${r.client_name}` : ""} · vence {formatDay(r.due_on)} ({relativeDays(r.days_remaining)})
+                    </span>
+                  </span>
+                  <span class={`badge ${STATE_META[r.alert_state].badgeClass}`} data-variant={STATE_META[r.alert_state].variant}>{STATE_META[r.alert_state].label}</span>
+                </a>
+              </li>
+            ))}
+          </ul>
+          <div>
+            <a href="/internal/renewals" class="btn" data-variant="outline" data-size="sm">
+              {attention.length > shown.length ? `Ver los ${attention.length} vencimientos` : "Ver todos los vencimientos"}
+            </a>
+          </div>
+        </section>
+      )}
+    </div>
 
     <div class="card">
       <header>

@@ -6,6 +6,20 @@ import InternalBase from "./InternalBase.astro";
 
 const { title = "Panel interno" } = Astro.props;
 const profile = Astro.locals.profile;
+
+// Renewals that need attention (overdue / due soon), for the badge in the menu.
+// A failure here must never break the page: the badge just doesn't show.
+let overdueCount = 0;
+let dueSoonCount = 0;
+if (profile) {
+  const { data } = await Astro.locals.supabase
+    .from("renewals_overview")
+    .select("alert_state")
+    .in("alert_state", ["overdue", "due_soon"]);
+  overdueCount = (data ?? []).filter((r) => r.alert_state === "overdue").length;
+  dueSoonCount = (data ?? []).length - overdueCount;
+}
+const attentionCount = overdueCount + dueSoonCount;
 // Pages are physically under /es (see src/middleware.ts); compare public paths.
 const pathname = Astro.url.pathname.replace(/^\/es(?=\/internal)/, "");
 
@@ -43,6 +57,15 @@ const roleLabel = profile?.role === "super_admin" ? "Super admin" : "Admin";
                 <a href={item.href} aria-current={isActive(item.href) ? "page" : undefined}>
                   <item.icon />
                   <span>{item.label}</span>
+                  {item.href === "/internal/renewals" && attentionCount > 0 && (
+                    <span
+                      class={`badge ms-auto ${overdueCount === 0 ? "border-amber-500/60 text-amber-600 dark:text-amber-400" : ""}`}
+                      data-variant={overdueCount > 0 ? "destructive" : "outline"}
+                      title={`${overdueCount} vencido(s), ${dueSoonCount} por vencer`}
+                    >
+                      {attentionCount}
+                    </span>
+                  )}
                 </a>
               </li>
             ))}
