@@ -102,9 +102,9 @@ const labelSuggestions = ["Usuario", "Email de la cuenta", "N.º de cliente", "N
     <div class="flex flex-col gap-2" data-cf-rows>
       {customFields.map((f) => (
         <div class="grid grid-cols-[1fr_auto] items-center gap-2 sm:grid-cols-[12rem_1fr_auto]" data-cf-row>
-          <input class="input" name="cf_label" list="cf-label-suggestions" maxlength="60" value={f.label} placeholder="Nombre (ej.: Usuario)" aria-label="Nombre del dato" />
-          <button type="button" class="btn sm:order-3" data-variant="ghost" data-size="icon" data-cf-remove aria-label="Quitar dato"><X /></button>
-          <input class="input col-span-2 sm:col-span-1" name="cf_value" maxlength="500" value={f.value} placeholder="Valor" aria-label="Valor del dato" />
+          <input class="input col-start-1 row-start-1" name="cf_label" list="cf-label-suggestions" maxlength="60" value={f.label} placeholder="Nombre (ej.: Usuario)" aria-label="Nombre del dato" autocomplete="off" />
+          <input class="input col-span-2 row-start-2 sm:col-span-1 sm:col-start-2 sm:row-start-1" name="cf_value" maxlength="500" value={f.value} placeholder="Valor" aria-label="Valor del dato" />
+          <button type="button" class="btn col-start-2 row-start-1 sm:col-start-3" data-variant="ghost" data-size="icon" data-cf-remove aria-label="Quitar dato"><X /></button>
         </div>
       ))}
     </div>
@@ -119,11 +119,11 @@ const labelSuggestions = ["Usuario", "Email de la cuenta", "N.º de cliente", "N
 
     <template data-cf-template>
       <div class="grid grid-cols-[1fr_auto] items-center gap-2 sm:grid-cols-[12rem_1fr_auto]" data-cf-row>
-        <input class="input" name="cf_label" list="cf-label-suggestions" maxlength="60" placeholder="Nombre (ej.: Usuario)" aria-label="Nombre del dato" />
-        <button type="button" class="btn sm:order-3" data-variant="ghost" data-size="icon" data-cf-remove aria-label="Quitar dato">
+        <input class="input col-start-1 row-start-1" name="cf_label" list="cf-label-suggestions" maxlength="60" placeholder="Nombre (ej.: Usuario)" aria-label="Nombre del dato" autocomplete="off" />
+        <input class="input col-span-2 row-start-2 sm:col-span-1 sm:col-start-2 sm:row-start-1" name="cf_value" maxlength="500" placeholder="Valor" aria-label="Valor del dato" />
+        <button type="button" class="btn col-start-2 row-start-1 sm:col-start-3" data-variant="ghost" data-size="icon" data-cf-remove aria-label="Quitar dato">
           <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
         </button>
-        <input class="input col-span-2 sm:col-span-1" name="cf_value" maxlength="500" placeholder="Valor" aria-label="Valor del dato" />
       </div>
     </template>
   </fieldset>
@@ -154,7 +154,20 @@ const labelSuggestions = ["Usuario", "Email de la cuenta", "N.º de cliente", "N
     });
     box.addEventListener("click", (event) => {
       const remove = (event.target as HTMLElement).closest("[data-cf-remove]");
-      if (remove) remove.closest("[data-cf-row]")!.remove();
+      if (!remove) return;
+      const row = remove.closest<HTMLElement>("[data-cf-row]")!;
+      // Keep keyboard focus nearby instead of losing it with the removed row.
+      const next = row.nextElementSibling ?? row.previousElementSibling;
+      row.remove();
+      (next?.querySelector<HTMLInputElement>("input") ?? box.querySelector<HTMLButtonElement>("[data-cf-add]"))?.focus();
     });
   });
 </script>
+
+<style is:global>
+  /* The datalist arrow the browser draws on the label inputs: suggestions still
+     appear while typing, but the arrow looked like a broken dropdown. */
+  [data-custom-fields] input[list]::-webkit-calendar-picker-indicator {
+    display: none !important;
+  }
+</style>
