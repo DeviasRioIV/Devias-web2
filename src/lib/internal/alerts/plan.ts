@@ -56,14 +56,26 @@ export async function buildPlan(
   const renewals = renewalRows ?? [];
 
   const [{ data: recipientRows, error: rErr }, logged] = await Promise.all([
-    client.from("renewal_recipients").select("renewal_id, profile_id, email"),
+    client.from("renewal_recipients").select("renewal_id, profile_id, email, contact:client_contacts(client_id, name, email)"),
     loadLog(client, renewals, opts.ignoreLog ?? false),
   ]);
   if (rErr) throw new Error(`renewal_recipients: ${rErr.message}`);
 
   const profileById = new Map(opts.profiles.map((p) => [p.id, p]));
+  const clientOf = new Map(renewals.map((r) => [r.id, r.client_id]));
   type Target = { email: string; name: string | null; isMember: boolean };
-  const toTarget = (row: { profile_id: string | null; email: string | null }): Target | null => {
+  type Row = {
+    renewal_id: string | null;
+    profile_id: string | null;
+    email: string | null;
+    contact: { client_id: string; name: string; email: string | null } | null;
+  };
+  const toTarget = (row: Row): Target | null => {
+    if (row.contact) {
+      // A client contact counts only while it still belongs to the renewal's client and has an address.
+      if (!row.contact.email || !row.renewal_id || clientOf.get(row.renewal_id) !== row.contact.client_id) return null;
+      return { email: row.contact.email.toLowerCase(), name: row.contact.name.trim() || null, isMember: false };
+    }
     if (row.profile_id) {
       const p = profileById.get(row.profile_id);
       return p ? { email: p.email.toLowerCase(), name: p.full_name?.trim() || null, isMember: true } : null;
@@ -73,7 +85,7 @@ export async function buildPlan(
 
   const general: Target[] = [];
   const own = new Map<string, Target[]>();
-  for (const row of recipientRows ?? []) {
+  for (const row of (recipientRows ?? []) as unknown as Row[]) {
     const target = toTarget(row);
     if (!target) continue;
     if (row.renewal_id === null) general.push(target);

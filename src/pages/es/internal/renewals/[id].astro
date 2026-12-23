@@ -10,6 +10,7 @@ import InternalLayout from "../../../../layouts/InternalLayout.astro";
 import { flashToasts } from "../../../../lib/internal/flash";
 import {
   loadMembers,
+  loadContactOptions,
   loadRecipients,
   parseRecipients,
   recipientLabels,
@@ -116,13 +117,14 @@ if (Astro.request.method === "POST") {
   }
 }
 
-const [{ data: renewal }, { data: events }, { data: clients }, members, ownRecipients, general] = await Promise.all([
+const [{ data: renewal }, { data: events }, { data: clients }, members, ownRecipients, general, contacts] = await Promise.all([
   supabase.from("renewals_overview").select("*").eq("id", id).maybeSingle<Renewal>(),
   supabase.from("renewal_events").select("*").eq("renewal_id", id).order("renewed_on", { ascending: false }).order("created_at", { ascending: false }).returns<RenewalEvent[]>(),
   supabase.from("clients").select("id, name, archived_at").order("name"),
   loadMembers(supabase),
   loadRecipients(supabase, id),
   loadRecipients(supabase, null),
+  loadContactOptions(supabase),
 ]);
 if (!renewal) return Astro.redirect("/internal/renewals?error=not_found");
 
@@ -236,6 +238,8 @@ const history = events ?? [];
         clients={clientOptions}
         members={members}
         recipients={formRecipients ?? ownRecipients}
+        contacts={contacts}
+        contactsExplicit
         generalNames={recipientLabels(general, members)}
       />
       <div class="pointer-events-none sticky bottom-4 z-10 flex justify-end gap-2">

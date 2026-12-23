@@ -7,6 +7,7 @@ import RenewalFields from "../../../../components/Internal/RenewalFields.astro";
 import InternalLayout from "../../../../layouts/InternalLayout.astro";
 import {
   emptyRecipients,
+  loadContactOptions,
   loadMembers,
   loadRecipients,
   parseRecipients,
@@ -25,14 +26,16 @@ import {
 export const prerender = false;
 
 const supabase = Astro.locals.supabase;
-const [{ data: clients }, members, general] = await Promise.all([
+const [{ data: clients }, members, general, contacts] = await Promise.all([
   supabase.from("clients").select("id, name, archived_at").is("archived_at", null).order("name"),
   loadMembers(supabase),
   loadRecipients(supabase, null),
+  loadContactOptions(supabase),
 ]);
 
 let values: Partial<RenewalFormValues> = {};
 let recipients = emptyRecipients();
+let contactsExplicit = false;
 const preselected = uuidSchema.safeParse(Astro.url.searchParams.get("client"));
 if (preselected.success && clients?.some((c) => c.id === preselected.data)) values.client_id = preselected.data;
 let error: string | undefined;
@@ -44,6 +47,7 @@ if (Astro.request.method === "POST") {
   const parsedRecipients = parseRecipients(rawRecipients);
   values = renewalFormValues(form);
   recipients = rawRecipients;
+  contactsExplicit = true;
 
   if (!parsed.success) {
     error = firstIssue(parsed.error);
@@ -86,6 +90,8 @@ if (Astro.request.method === "POST") {
         autofill
         members={members}
         recipients={recipients}
+        contacts={contacts}
+        contactsExplicit={contactsExplicit}
         generalNames={recipientLabels(general, members)}
       />
       <div class="pointer-events-none sticky bottom-4 z-10 flex justify-end gap-2">
