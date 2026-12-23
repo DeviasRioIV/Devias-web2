@@ -93,6 +93,32 @@ check("mail real: saludo, encabezado y cierre ignorados", mail.ignored.length, 3
 check("mail real: el cierre no se pega a la última descripción", mail.items[8].body.includes("Quedamos"), false);
 
 // ---------------------------------------------------------------- edge cases
+// One-line "Title: description" (the format of a colleague's monthly summary).
+const oneLine = parseReportText([
+  "MEDITEC",
+  "Área Gestión Financiera",
+  "Resolución 1725/2025 de la SSSalud: Se adecuaron los resúmenes. La facturación de febrero ya los incluyó.",
+  "Pagos360: Se habilitó la reimputación.",
+  "Área Contable",
+  "Importador de comprobantes, controles: Se sumaron bloqueos durante la importación.",
+  "Actualización técnica",
+  "Protocolos de conexión: Se renovaron las bibliotecas.",
+  "DIPRES",
+  "Token: Se completó el desarrollo.",
+  "Aplicación móvil",
+  "Actualización de la app: En julio se publicó una nueva versión.",
+].join("\n"));
+check("una línea: 6 novedades", (oneLine.items.length === 6), true);
+check("una línea: título corto y descripción completa", (oneLine.items[0].title === "Resolución 1725/2025 de la SSSalud" && oneLine.items[0].body.startsWith("Se adecuaron") && oneLine.items[0].body.endsWith("los incluyó.")), true);
+check("una línea: sección «Área Gestión Financiera»", (oneLine.items[0].section === "Área Gestión Financiera" && oneLine.items[1].section === "Área Gestión Financiera"), true);
+check("una línea: «Actualización técnica» es sección", (oneLine.items[3].section === "Actualización Técnica" && oneLine.items[3].title === "Protocolos de conexión"), true);
+check("una línea: «Aplicación móvil» es sección", (oneLine.items[5].section === "Aplicación Móvil"), true);
+check("una línea: DIPRES queda en mayúsculas", (oneLine.items.some((i) => i.section === "DIPRES")), true);
+
+// "Reporte de X: ..." is an item; the mail's own "Reporte de Octubre" line is still ignored.
+const repItem = parseReportText("Reporte de Octubre 2026\nÁrea X\nReporte de empresas: Se incorporó el Excel.");
+check("«Reporte de X: ...» es una novedad y la línea del mail se ignora", (repItem.items.length === 1 && repItem.items[0].title === "Reporte de empresas" && repItem.ignored.length === 1), true);
+
 const multi = parseReportText("Cambio X:\nPrimera línea.\nSegunda línea.\n\nTercera línea.");
 check("descripción de varias líneas", multi.items[0].body, "Primera línea.\nSegunda línea.\nTercera línea.");
 

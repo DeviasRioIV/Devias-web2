@@ -5,6 +5,9 @@
 //   ÁREA PRESTACIONES            a heading (UPPERCASE, or starting with "Área")  -> section
 //   Liquidaciones – Fecha:       a short line ending with ":"                    -> item title
 //   Se modificó el ABM ...       the lines below it                              -> item description
+//   Pagos360: Se habilitó ...    "Title: description" on ONE line                -> title + description
+//   Actualización técnica        a short line with no punctuation, right before
+//                                other headings / "Title: description" lines     -> section
 //
 // Greetings, sign-offs and the "Reporte mensual – Octubre 2026" line are ignored.
 // It is a best guess: the page shows a preview to fix before anything is saved.
@@ -59,13 +62,31 @@ function isHeading(line: string): boolean {
   return isUpper(line);
 }
 
+/** "Pagos360: Se habilitó la reimputación..." -> title + description. Null if it is not that shape. */
+function splitInline(line: string): { title: string; body: string } | null {
+  const m = /^(.{3,90}?):\s+(\S.*)$/.exec(line);
+  if (!m) return null;
+  const title = m[1].trim();
+  if (/[.!?;]\s/.test(title)) return null; // a sentence, not a title
+  return { title, body: m[2].trim() };
+}
+
+const SHORT_HEADING_MAX = 40;
+
+/** A short plain line ("Actualización técnica") that is followed by items or another heading. */
+function isSoftHeading(line: string, next: string | undefined): boolean {
+  if (!next || line.length > SHORT_HEADING_MAX) return false;
+  if (/[:.!?;,]$/.test(line) || line.includes(":")) return false;
+  return isHeading(next) || splitInline(next) !== null;
+}
+
 export function parseReportText(input: string): ParsedText {
   const lines = input.replace(/\r/g, "").split("\n").map((l) => l.trim());
   const items: ParsedItem[] = [];
   const ignored: string[] = [];
 
   let section: string | null = null;
-  let current: { title: string; body: string[] } | null = null;
+  let current: { title: string; body: string[]; inline?: boolean } | null = null;
 
   const flush = () => {
     if (!current) return;
@@ -78,12 +99,17 @@ export function parseReportText(input: string): ParsedText {
     current = null;
   };
 
+  const nonEmpty = lines.map((l) => l.replace(/^[-•*–]\s+/, "").trim()).filter(Boolean);
+  let index = -1;
   for (const raw of lines) {
     // A leading bullet is formatting, not content.
     const line = raw.replace(/^[-•*–]\s+/, "").trim();
     if (!line) continue;
+    index++;
+    const next = nonEmpty[index + 1];
 
-    if (IGNORED_LINE.some((re) => re.test(line))) {
+    // "Reporte de empresas: Se incorporó..." is an item, not the mail's "Reporte de Octubre" line.
+    if (IGNORED_LINE.some((re) => re.test(line)) && !(/^reporte\b/i.test(line) && splitInline(line))) {
       flush();
       ignored.push(line);
       continue;
@@ -91,6 +117,19 @@ export function parseReportText(input: string): ParsedText {
     if (isHeading(line)) {
       flush();
       section = headingName(line);
+      continue;
+    }
+    if (isSoftHeading(line, next)) {
+      flush();
+      section = headingName(line);
+      continue;
+    }
+    // "Title: description" on one line (not while inside a "Title:" block, where
+    // a "Nota: ..." line is just more description).
+    const inline = current && !current.inline ? null : splitInline(line);
+    if (inline) {
+      flush();
+      current = { title: inline.title, body: [inline.body], inline: true };
       continue;
     }
     if (/:\s*$/.test(line) && line.length <= TITLE_MAX) {
