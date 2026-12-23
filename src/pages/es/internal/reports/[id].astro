@@ -5,7 +5,7 @@
 //   3. the report itself (a sheet), editable in place.
 // A report is just a client + a period; the items are managed in "Novedades" (and can
 // also be added / imported from here).
-import { ArrowLeft, CircleCheck, Eye, Mail, Pencil, Printer, Save, Send, Trash2, TriangleAlert, EyeOff } from "@lucide/astro";
+import { ArrowLeft, CircleCheck, Eye, Lock, Mail, Pencil, Printer, Save, Send, Trash2, TriangleAlert, EyeOff } from "@lucide/astro";
 import AddItemForm from "../../../../components/Internal/AddItemForm.astro";
 import ImportPanel from "../../../../components/Internal/ImportPanel.astro";
 import KeepScroll from "../../../../components/Internal/KeepScroll.astro";
@@ -502,10 +502,20 @@ const stateBadge = (v: string) =>
           <h2>Eliminar reporte</h2>
           <p>Borra el reporte, no sus novedades: siguen en el cliente y podés armar otro reporte con ellas.</p>
         </header>
+        {sentBefore && (
+          <section>
+            <div class="alert" id="delete-blocked">
+              <Lock />
+              <section>
+                Este reporte ya se comunicó al cliente (ver «Envíos» más arriba), así que no se puede eliminar: el historial de lo que recibió se conserva.
+              </section>
+            </div>
+          </section>
+        )}
         <footer>
           <form method="post" onsubmit="return confirm('¿Eliminar este reporte? Las novedades del cliente se conservan.')">
             <input type="hidden" name="intent" value="delete_report" />
-            <button type="submit" class="btn" data-variant="destructive"><Trash2 /> Eliminar reporte</button>
+            <button type="submit" class="btn" data-variant="destructive" disabled={sentBefore} aria-describedby={sentBefore ? "delete-blocked" : undefined} title={sentBefore ? "No se puede eliminar: el reporte ya se comunicó al cliente" : undefined}><Trash2 /> Eliminar reporte</button>
           </form>
         </footer>
       </div>
