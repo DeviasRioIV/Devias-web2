@@ -9,6 +9,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { LOGO_BUCKET } from "../clientLogo";
+import { toEmailLogo } from "./emailLogo";
 import { mailMode, sendMail, sleep, type MailAttachment } from "../alerts/send";
 import { renderReportEmail, type LogoRef } from "./emailTemplate";
 import type { ReportSnapshot } from "./snapshot";
@@ -52,9 +53,8 @@ export async function logoAttachment(supabase: SupabaseClient, logoPath: string 
   if (!logoPath) return null;
   const { data, error } = await supabase.storage.from(LOGO_BUCKET).download(logoPath);
   if (error || !data) return null;
-  const ext = logoPath.split(".").pop()?.toLowerCase();
-  const contentType = ext === "png" ? "image/png" : ext === "webp" ? "image/webp" : "image/jpeg";
-  return { filename: `logo.${ext ?? "jpg"}`, content: Buffer.from(await data.arrayBuffer()), contentId: "client-logo", contentType };
+  const logo = await toEmailLogo(Buffer.from(await data.arrayBuffer()), logoPath.split(".").pop()?.toLowerCase());
+  return logo ? { ...logo, contentId: "client-logo" } : null;
 }
 
 export type SendOutcome =
