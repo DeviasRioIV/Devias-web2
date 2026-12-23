@@ -15,6 +15,29 @@
   --ring: #00006c;
 }
 
+/* Cursors. Tailwind's preflight resets buttons to `cursor: default` and Basecoat does not
+   put it back, so everything that can be pressed gets the pointer here, once, instead of
+   adding `cursor-pointer` to each element. Disabled controls get "not-allowed". Text
+   fields keep their default (I-beam) and so do plain labels. */
+@layer base {
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  summary,
+  select:not(:disabled),
+  input:is([type="checkbox"], [type="radio"], [type="file"], [type="submit"], [type="button"]):not(:disabled),
+  input[type="file"]:not(:disabled)::file-selector-button,
+  input[type="date"]::-webkit-calendar-picker-indicator,
+  label:has(input:is([type="checkbox"], [type="radio"]):not(:disabled)) {
+    cursor: pointer;
+  }
+  button:disabled,
+  select:disabled,
+  input:is([type="checkbox"], [type="radio"], [type="file"]):disabled,
+  label:has(input:is([type="checkbox"], [type="radio"]):disabled) {
+    cursor: not-allowed;
+  }
+}
+
 /* Dark: navy-tinted surfaces, and the brand green takes over as the accent
    (navy on a dark background would be unreadable). Basecoat toggles the `.dark`
    class on <html>. */
