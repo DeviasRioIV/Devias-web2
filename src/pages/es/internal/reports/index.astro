@@ -127,9 +127,9 @@ const newHref = clientFilter.success ? `/internal/reports/new?client=${clientFil
       </form>
 
       <div class="card">
-        <section class="p-0">
+        <section>
           {reports.length === 0 ? (
-            <div class="flex flex-col items-center gap-3 p-10 text-center">
+            <div class="flex flex-col items-center gap-3 py-10 text-center">
               <FileText class="text-muted-foreground size-8" />
               <p class="text-muted-foreground max-w-md text-sm">
                 {active ? "Ningún reporte coincide con estos filtros." : "Todavía no hay reportes. Un reporte junta las novedades de un cliente en un período, y desde ahí las corregís y lo enviás."}
