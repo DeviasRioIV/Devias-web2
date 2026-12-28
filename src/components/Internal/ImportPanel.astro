@@ -1,4 +1,5 @@
 ---
+import { X } from "@lucide/astro";
 // "Importar texto": paste a text (e.g. a monthly mail already sent), see how it was
 // understood, fix it, and only then import. Two steps in one panel:
 //   no preview -> the textarea;  with preview -> editable rows + "Importar".
@@ -14,21 +15,37 @@ interface Props {
   defaultDate: string;
   /** Where "Cancelar" goes (the same page without the preview). */
   cancelHref: string;
+  /** A pop-up opened by a button (data-open-dialog="import-panel") instead of a card. */
+  modal?: boolean;
 }
-const { preview, clients = [], clientId, defaultDate, cancelHref } = Astro.props;
+const { preview, clients = [], clientId, defaultDate, cancelHref, modal = false } = Astro.props;
 const selectedClient = clientId ?? preview?.clientId ?? "";
 const showRows = preview && preview.rows.length > 0;
+const Tag = modal ? "dialog" : "details";
 ---
 
-<details class="card gap-0 print:hidden" open={Boolean(preview)} id="import-panel">
-  <summary class="flex cursor-pointer items-center gap-2 px-6 font-medium">Importar texto (por ejemplo un mail ya enviado)</summary>
-  <div class="mt-4 flex flex-col gap-4 px-6">
+<Tag
+  id="import-panel"
+  class={modal ? "m-auto hidden max-h-[90dvh] w-[min(56rem,calc(100vw-2rem))] flex-col rounded-xl border bg-card p-0 text-card-foreground shadow-xl open:flex backdrop:bg-black/50 print:hidden" : "card gap-0 print:hidden"}
+  open={!modal && Boolean(preview)}
+  data-modal-dialog={modal ? "" : undefined}
+  data-open={modal && preview ? "" : undefined}
+>
+  {modal ? (
+    <header class="flex items-center justify-between gap-3 border-b px-6 py-4">
+      <h2 class="text-lg font-semibold">Importar texto <span class="text-muted-foreground text-sm font-normal">(por ejemplo un mail ya enviado)</span></h2>
+      <form method="dialog"><button class="btn" data-variant="ghost" data-size="icon" aria-label="Cerrar"><X /></button></form>
+    </header>
+  ) : (
+    <summary class="flex cursor-pointer items-center gap-2 px-6 font-medium">Importar texto (por ejemplo un mail ya enviado)</summary>
+  )}
+  <div class={`flex flex-col gap-4 px-6 ${modal ? "overflow-y-auto py-6" : "mt-4"}`}>
     {!showRows ? (
       <form method="post" class="flex flex-col gap-4">
         <input type="hidden" name="intent" value="parse_text" />
         <p class="text-muted-foreground text-sm">
-          Una línea en MAYÚSCULAS (o que empiece con "Área") es una <strong>sección</strong>; una línea corta que termina en dos puntos es el
-          <strong>título</strong> de una novedad, y lo que sigue es su texto. Antes de importar vas a ver cómo se interpretó y podés corregirlo.
+          Una línea en MAYÚSCULAS (o que empiece con "Área") es una <strong>sección</strong>. Cada novedad es «<strong>Título:</strong> texto» en una
+          línea, o un título corto que termina en dos puntos con su texto en las líneas de abajo. Antes de importar vas a ver cómo se interpretó y podés corregirlo.
         </p>
         <div class="grid gap-4 sm:grid-cols-2">
           {clientId ? (
@@ -49,7 +66,7 @@ const showRows = preview && preview.rows.length > 0;
         </div>
         <div class="field">
           <label for="imp-text" class="label">Texto</label>
-          <textarea id="imp-text" class="textarea font-mono text-sm" name="text" rows="10" maxlength={MAX_PASTE_CHARS} placeholder={"ÁREA PRESTACIONES\nLiquidaciones – Fecha de cierre:\nSe modificó el ABM de liquidación…"}>{preview?.text ?? ""}</textarea>
+          <textarea id="imp-text" class="textarea min-h-56 font-mono text-sm" name="text" rows="10" maxlength={MAX_PASTE_CHARS} placeholder={"ÁREA PRESTACIONES\nLiquidaciones – Fecha de cierre:\nSe modificó el ABM de liquidación…"}>{preview?.text ?? ""}</textarea>
         </div>
         <div class="flex justify-end"><button type="submit" class="btn" data-variant="outline">Analizar texto</button></div>
       </form>
@@ -86,11 +103,11 @@ const showRows = preview && preview.rows.length > 0;
             </li>
           ))}
         </ol>
-        <div class="flex flex-wrap justify-end gap-2">
+        <div class={`flex flex-wrap justify-end gap-2 ${modal ? "bg-card sticky bottom-0 -mb-6 border-t py-4" : ""}`}>
           <a href={cancelHref} class="btn" data-variant="outline">Cancelar</a>
           <button type="submit" class="btn">Importar las marcadas</button>
         </div>
       </form>
     )}
   </div>
-</details>
+</Tag>

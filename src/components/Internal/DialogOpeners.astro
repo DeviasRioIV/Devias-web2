@@ -1,0 +1,14 @@
+---
+// Buttons with data-open-dialog="<id>" open that <dialog>; a dialog with data-open
+// (the page came back with a form error or an import preview) opens by itself.
+---
+
+<script>
+  const open = (dialog: HTMLDialogElement | null) => {
+    if (dialog && !dialog.open) dialog.showModal();
+  };
+  document.querySelectorAll<HTMLElement>("[data-open-dialog]").forEach((button) => {
+    button.addEventListener("click", () => open(document.getElementById(button.dataset.openDialog!) as HTMLDialogElement | null));
+  });
+  document.querySelectorAll<HTMLDialogElement>("dialog[data-modal-dialog][data-open]").forEach(open);
+</script>
