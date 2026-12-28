@@ -17,13 +17,11 @@ export type Report = {
 };
 
 export type ReportItemSource = "manual" | "paste" | "clickup";
-/** included = goes in reports; excluded = kept but left out; pending = imported, still to review. */
+/** Only "pending" (imported, still to review) means something now: which items go in a report is that report's own selection (report_selected_items). */
 export type Visibility = "included" | "excluded" | "pending";
 
 export const VISIBILITIES: { value: Visibility; label: string }[] = [
-  { value: "included", label: "En reportes" },
   { value: "pending", label: "Pendientes de revisar" },
-  { value: "excluded", label: "Quitadas" },
 ];
 export const SOURCES: { value: ReportItemSource; label: string }[] = [
   { value: "manual", label: "Manual" },
@@ -169,15 +167,30 @@ export async function loadPeriodItems(supabase: SupabaseClient, clientId: string
   return { items: data ?? [], failed: Boolean(error) };
 }
 
-/** How many of the client's included items are outside the period (a hint to the editor). */
-export async function countOutsidePeriod(supabase: SupabaseClient, clientId: string, from: string, to: string) {
+/** Ids of the items ticked in THIS report (the selection belongs to the report, not to the item). */
+export async function loadSelectedIds(supabase: SupabaseClient, reportId: string): Promise<Set<string>> {
+  const { data, error } = await supabase.from("report_selected_items").select("item_id").eq("report_id", reportId).limit(5000);
+  if (error) console.error("[internal/reports] load selection failed:", error);
+  return new Set((data ?? []).map((r) => r.item_id as string));
+}
+
+/** How many items ticked in this report have a date outside its period (a hint to the editor). */
+export async function countOutsidePeriod(supabase: SupabaseClient, reportId: string, from: string, to: string) {
   const { count } = await supabase
-    .from("report_items")
-    .select("id", { count: "exact", head: true })
-    .eq("client_id", clientId)
-    .eq("visibility", "included")
-    .or(`item_date.lt.${from},item_date.gt.${to}`);
+    .from("report_selected_items")
+    .select("item_id, report_items!inner(item_date)", { count: "exact", head: true })
+    .eq("report_id", reportId)
+    .or(`item_date.lt.${from},item_date.gt.${to}`, { referencedTable: "report_items" });
   return count ?? 0;
+}
+
+/** Puts items in a report's selection (already-there ones are left alone). */
+export async function selectItems(supabase: SupabaseClient, reportId: string, itemIds: string[]) {
+  if (itemIds.length === 0) return null;
+  const { error } = await supabase
+    .from("report_selected_items")
+    .upsert(itemIds.map((item_id) => ({ report_id: reportId, item_id })), { onConflict: "report_id,item_id", ignoreDuplicates: true });
+  return error;
 }
 
 export async function nextPosition(supabase: SupabaseClient, clientId: string): Promise<number> {

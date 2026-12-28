@@ -13,6 +13,7 @@ import {
   parseReportForm,
   reportFormValues,
   type ReportFormValues,
+  selectItems,
 } from "../../../../lib/internal/reports/reports";
 
 export const prerender = false;
@@ -50,7 +51,21 @@ if (Astro.request.method === "POST") {
     error = firstIssue(parsed.error);
   } else {
     const { data, error: dbError } = await supabase.from("reports").insert(parsed.data).select("id").single();
-    if (data) return Astro.redirect(`/internal/reports/${data.id}?ok=created`);
+    if (data) {
+      // A new report starts with every reviewed item of the period ticked; from here on the
+      // selection is this report's own (changing it never touches another report).
+      const { data: inPeriod } = await supabase
+        .from("report_items")
+        .select("id")
+        .eq("client_id", parsed.data.client_id)
+        .neq("visibility", "pending")
+        .gte("item_date", parsed.data.period_start)
+        .lte("item_date", parsed.data.period_end)
+        .limit(2000);
+      const selError = await selectItems(supabase, data.id, (inPeriod ?? []).map((r) => r.id as string));
+      if (selError) console.error("[internal/reports] preselect failed:", selError);
+      return Astro.redirect(`/internal/reports/${data.id}?ok=created`);
+    }
     console.error("[internal/reports] create failed:", dbError);
     error = "No pudimos crear el reporte. Intentá de nuevo.";
   }
