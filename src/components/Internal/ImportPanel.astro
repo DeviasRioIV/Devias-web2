@@ -39,9 +39,9 @@ const Tag = modal ? "dialog" : "details";
   ) : (
     <summary class="flex cursor-pointer items-center gap-2 px-6 font-medium">Importar texto (por ejemplo un mail ya enviado)</summary>
   )}
-  <div class={`flex flex-col gap-4 px-6 ${modal ? "overflow-y-auto py-6" : "mt-4"}`}>
+  <div class={`flex flex-col gap-4 px-6 ${modal ? "overflow-y-auto pt-6" : "mt-4"}`}>
     {!showRows ? (
-      <form method="post" class="flex flex-col gap-4">
+      <form method="post" class={`flex flex-col gap-4 ${modal ? "pb-6" : ""}`}>
         <input type="hidden" name="intent" value="parse_text" />
         <p class="text-muted-foreground text-sm">
           Una línea en MAYÚSCULAS (o que empiece con "Área") es una <strong>sección</strong>. Si empieza con <strong>[18/05/2026]</strong> (o <strong>[05/2026]</strong>, que toma el día 1) esa es su fecha. Cada novedad es «<strong>Título:</strong> texto» en una
@@ -108,7 +108,7 @@ const Tag = modal ? "dialog" : "details";
             </li>
           ))}
         </ol>
-        <div class={`flex flex-wrap justify-end gap-2 ${modal ? "bg-card sticky bottom-0 -mb-6 border-t py-4" : ""}`}>
+        <div class={`flex flex-wrap justify-end gap-2 ${modal ? "bg-card sticky bottom-0 z-10 -mx-6 border-t px-6 py-4" : ""}`}>
           <a href={cancelHref} class="btn" data-variant="outline">Cancelar</a>
           <button type="submit" class="btn">Importar las marcadas</button>
         </div>
