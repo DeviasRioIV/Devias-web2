@@ -122,27 +122,30 @@ export function parseItemForm(form: FormData) {
 }
 
 /** What the "paste text" preview posts back: parallel lists + which rows are ticked. */
-export type PreviewRow = { section: string; title: string; body: string; include: boolean };
+export type PreviewRow = { section: string; title: string; body: string; include: boolean; date: string };
 
 export function previewRowsFromForm(form: FormData): PreviewRow[] {
   const sections = form.getAll("p_section").map(String);
   const titles = form.getAll("p_title").map(String);
   const bodies = form.getAll("p_body").map(String);
+  const dates = form.getAll("p_date").map(String);
   const included = new Set(form.getAll("p_include").map(String));
   return titles.slice(0, MAX_IMPORT_ITEMS).map((title, i) => ({
     section: (sections[i] ?? "").replace(/\r\n/g, "\n"),
     title: title.replace(/\r\n/g, "\n"),
     body: (bodies[i] ?? "").replace(/\r\n/g, "\n"),
     include: included.has(String(i)),
+    date: dates[i] ?? "",
   }));
 }
 
+/** itemDate is the fallback for rows that came without a date of their own. */
 export function parseImportRows(rows: PreviewRow[], itemDate: string) {
   const chosen = rows.filter((r) => r.include);
   if (chosen.length === 0) return { success: false as const, error: "Marcá al menos un ítem para importar." };
   const items: ItemInput[] = [];
   for (const [n, row] of chosen.entries()) {
-    const parsed = itemSchema.safeParse({ ...row, item_date: itemDate });
+    const parsed = itemSchema.safeParse({ ...row, item_date: row.date || itemDate });
     if (!parsed.success) {
       return { success: false as const, error: `Ítem ${n + 1}: ${parsed.error.issues[0]?.message ?? "revisá los datos."}` };
     }
