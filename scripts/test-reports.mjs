@@ -2,7 +2,7 @@
 // in this repo:   node scripts/test-reports.mjs      (exit code 1 if anything fails)
 import { addDays, defaultReportTitle, isValidDay, periodLabel, presetRange, todayAR } from "../src/lib/internal/reports/dates.ts";
 import { groupBySection } from "../src/lib/internal/reports/group.ts";
-import { headingName, parseReportText } from "../src/lib/internal/reports/parseText.ts";
+import { headingName, parseReportText, takeDate } from "../src/lib/internal/reports/parseText.ts";
 
 let failures = 0;
 const check = (label, actual, expected) => {
@@ -118,6 +118,24 @@ check("una línea: DIPRES queda en mayúsculas", (oneLine.items.some((i) => i.se
 // "Reporte de X: ..." is an item; the mail's own "Reporte de Octubre" line is still ignored.
 const repItem = parseReportText("Reporte de Octubre 2026\nÁrea X\nReporte de empresas: Se incorporó el Excel.");
 check("«Reporte de X: ...» es una novedad y la línea del mail se ignora", (repItem.items.length === 1 && repItem.items[0].title === "Reporte de empresas" && repItem.ignored.length === 1), true);
+
+// Dates in brackets at the start of a line.
+const dated = parseReportText([
+  "ÁREA CONTABLE",
+  "[18/05/2026] Registración Pagos360: Se contabilizan con su fecha de creación.",
+  "[07/2026] Importador: Se sumaron bloqueos.",
+  "[31/02/2026] Fecha imposible: queda en el texto.",
+  "Sin fecha: Esta no trae.",
+  "[03/12/2026] Con título aparte:",
+  "Y su descripción abajo.",
+].join("\n"));
+check("fechas: dd/mm/aaaa", dated.items[0].date, "2026-05-18");
+check("fechas: título sin el corchete", dated.items[0].title, "Registración Pagos360");
+check("fechas: mm/aaaa toma el día 1", dated.items[1].date, "2026-07-01");
+check("fechas: una fecha que no existe no se interpreta", [dated.items[2].date, dated.items[2].title.startsWith("[31/02/2026]")], [null, true]);
+check("fechas: sin corchete = sin fecha", dated.items[3].date, null);
+check("fechas: título aparte + descripción abajo", [dated.items[4].date, dated.items[4].title, dated.items[4].body], ["2026-12-03", "Con título aparte", "Y su descripción abajo."]);
+check("takeDate: mes 13 no vale", takeDate("[13/2026] x").date, null);
 
 const multi = parseReportText("Cambio X:\nPrimera línea.\nSegunda línea.\n\nTercera línea.");
 check("descripción de varias líneas", multi.items[0].body, "Primera línea.\nSegunda línea.\nTercera línea.");

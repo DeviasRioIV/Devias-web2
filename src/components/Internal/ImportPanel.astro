@@ -44,7 +44,7 @@ const Tag = modal ? "dialog" : "details";
       <form method="post" class="flex flex-col gap-4">
         <input type="hidden" name="intent" value="parse_text" />
         <p class="text-muted-foreground text-sm">
-          Una línea en MAYÚSCULAS (o que empiece con "Área") es una <strong>sección</strong>. Cada novedad es «<strong>Título:</strong> texto» en una
+          Una línea en MAYÚSCULAS (o que empiece con "Área") es una <strong>sección</strong>. Si empieza con <strong>[18/05/2026]</strong> (o <strong>[05/2026]</strong>, que toma el día 1) esa es su fecha. Cada novedad es «<strong>Título:</strong> texto» en una
           línea, o un título corto que termina en dos puntos con su texto en las líneas de abajo. Antes de importar vas a ver cómo se interpretó y podés corregirlo.
         </p>
         <div class="grid gap-4 sm:grid-cols-2">
@@ -60,7 +60,7 @@ const Tag = modal ? "dialog" : "details";
             </div>
           )}
           <div class="field">
-            <label for="imp-date" class="label">Fecha de las novedades</label>
+            <label for="imp-date" class="label">Fecha de las novedades <span class="text-muted-foreground font-normal">(si no traen la suya)</span></label>
             <input id="imp-date" class="input" type="date" name="item_date" required value={preview?.itemDate ?? defaultDate} />
           </div>
         </div>
@@ -84,7 +84,7 @@ const Tag = modal ? "dialog" : "details";
           </section>
         </div>
         <div class="field max-w-xs">
-          <label for="imp-date2" class="label">Fecha de las novedades</label>
+          <label for="imp-date2" class="label">Fecha para las que no traen la suya</label>
           <input id="imp-date2" class="input" type="date" name="item_date" required value={preview.itemDate} />
         </div>
         <ol class="flex flex-col gap-3">
@@ -98,6 +98,11 @@ const Tag = modal ? "dialog" : "details";
                     <input class="input font-medium" name="p_title" maxlength="200" value={row.title} placeholder="Título" aria-label="Título" />
                   </div>
                   <textarea class="textarea" name="p_body" rows="2" maxlength="4000" aria-label="Texto">{row.body}</textarea>
+                  <div class="flex flex-wrap items-center gap-2">
+                    <label for={`p-date-${n}`} class="text-muted-foreground text-xs">Fecha</label>
+                    <input id={`p-date-${n}`} class="input w-auto" type="date" name="p_date" value={row.date} aria-label="Fecha de la novedad" />
+                    {!row.date && <span class="text-muted-foreground text-xs">usa la de arriba</span>}
+                  </div>
                 </div>
               </div>
             </li>
