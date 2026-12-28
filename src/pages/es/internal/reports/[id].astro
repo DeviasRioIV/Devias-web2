@@ -28,6 +28,7 @@ import {
 } from "../../../../lib/internal/reports/itemActions";
 import {
   countOutsidePeriod,
+  loadSelectedIds,
   loadPeriodItems,
   parseReportForm,
   reportFormValues,
@@ -164,7 +165,7 @@ if (Astro.request.method === "POST") {
     return Astro.redirect("/internal/reports?ok=deleted");
   } else {
     // Everything about items is shared with the "Novedades" screen.
-    const result = await handleItemIntent({ supabase, form, intent, clientId: report.client_id, period, defaultItemDate });
+    const result = await handleItemIntent({ supabase, form, intent, clientId: report.client_id, period, reportId: id, defaultItemDate });
     if (result.kind === "redirect") return back(result.key, result.code);
     if (result.kind === "none") return back("error", "invalid");
     formError = result.formError;
@@ -184,9 +185,10 @@ type Delivery = {
 };
 type Contact = { id: string; name: string; email: string | null; role: string | null; receives_reports: boolean };
 
-const [{ items, failed: loadFailed }, outside, sections, logos, { data: contacts }, { data: deliveries }, { data: overview }] = await Promise.all([
+const [{ items, failed: loadFailed }, selected, outside, sections, logos, { data: contacts }, { data: deliveries }, { data: overview }] = await Promise.all([
   loadPeriodItems(supabase, report.client_id, period.start, period.end),
-  countOutsidePeriod(supabase, report.client_id, period.start, period.end),
+  loadSelectedIds(supabase, id),
+  countOutsidePeriod(supabase, id, period.start, period.end),
   sectionNames(supabase, report.client_id),
   signedLogoUrls(supabase, [client.logo_path]),
   supabase
@@ -209,7 +211,7 @@ const sentBefore = (deliveries ?? []).length > 0;
 const changedSinceSent = Boolean(overview?.changed_since_sent);
 const localMode = mailMode() === "preview";
 const defaultSubject = `${report.title} – ${periodLabel(period.start, period.end)}`; // same as reportSubject() of the snapshot
-const included = items.filter((i) => i.visibility === "included");
+const included = items.filter((i) => selected.has(i.id));
 const groups = groupBySection(included);
 const logoUrl = client.logo_path ? (logos.get(client.logo_path) ?? null) : null;
 const accent = client.brand_color && /^#[0-9a-f]{6}$/i.test(client.brand_color) ? client.brand_color : DEFAULT_BRAND_COLOR;
@@ -246,10 +248,6 @@ const errorMessages: Record<string, string> = {
 const ok = okMessages[Astro.url.searchParams.get("ok") ?? ""];
 const flashError = errorMessages[Astro.url.searchParams.get("error") ?? ""];
 const addDefaults = addValues ?? { client_id: client.id, section: "", title: "", body: "", item_date: defaultItemDate };
-const stateBadge = (v: string) =>
-  v === "pending"
-    ? { label: "Pendiente", className: "border-amber-500/60 text-amber-600 dark:text-amber-400" }
-    : { label: "Quitada", className: "text-muted-foreground" };
 ---
 
 <InternalLayout title={report.title} toast={flashToasts(ok, flashError)} wide>
@@ -359,12 +357,12 @@ const stateBadge = (v: string) =>
             {items.map((item) => (
               <li>
                 <label class="hover:bg-accent/40 flex cursor-pointer items-start gap-3 p-3">
-                  <input type="checkbox" class="input mt-1" name="ids" value={item.id} checked={item.visibility === "included"} />
+                  <input type="checkbox" class="input mt-1" name="ids" value={item.id} checked={selected.has(item.id)} />
                   <span class="min-w-0 grow">
                     <span class="flex flex-wrap items-center gap-2">
                       <span class="font-medium">{item.title}</span>
-                      {item.visibility !== "included" && (
-                        <span class={`badge ${stateBadge(item.visibility).className}`} data-variant="outline">{stateBadge(item.visibility).label}</span>
+                      {item.visibility === "pending" && (
+                        <span class="badge border-amber-500/60 text-amber-600 dark:text-amber-400" data-variant="outline">Pendiente</span>
                       )}
                     </span>
                     <span class="text-muted-foreground block text-xs">{item.section ?? "Sin sección"} · {shortDay(item.item_date)}</span>

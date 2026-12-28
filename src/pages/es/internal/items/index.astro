@@ -215,7 +215,7 @@ const visibilityMeta: Record<Visibility, { label: string; variant: string; class
                     <div class="min-w-0 grow">
                       <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
                         <span class="font-medium">{item.title}</span>
-                        {item.visibility !== "included" && <span class={`badge ${meta.className}`} data-variant={meta.variant}>{meta.label}</span>}
+                        {item.visibility === "pending" && <span class={`badge ${meta.className}`} data-variant={meta.variant}>{meta.label}</span>}
                         {item.source !== "manual" && <span class="badge" data-variant="outline">{sourceLabel(item.source)}</span>}
                       </div>
                       <p class="text-muted-foreground text-xs">

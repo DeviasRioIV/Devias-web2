@@ -3,7 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { DEFAULT_BRAND_COLOR } from "../clients";
 import { periodLabel } from "./dates";
 import { groupBySection } from "./group";
-import { loadPeriodItems, type Report } from "./reports";
+import { loadPeriodItems, loadSelectedIds, type Report } from "./reports";
 import { buildSnapshot, type ReportSnapshot } from "./snapshot";
 
 export async function loadReportSnapshot(
@@ -18,8 +18,11 @@ export async function loadReportSnapshot(
     .eq("id", report.client_id)
     .maybeSingle<{ id: string; name: string; brand_color: string | null; logo_path: string | null }>();
   if (!client) return null;
-  const { items } = await loadPeriodItems(supabase, report.client_id, report.period_start, report.period_end);
-  const groups = groupBySection(items.filter((i) => i.visibility === "included"));
+  const [{ items }, selected] = await Promise.all([
+    loadPeriodItems(supabase, report.client_id, report.period_start, report.period_end),
+    loadSelectedIds(supabase, report.id),
+  ]);
+  const groups = groupBySection(items.filter((i) => selected.has(i.id)));
   const snapshot = buildSnapshot({
     title: report.title,
     periodLabel: periodLabel(report.period_start, report.period_end),

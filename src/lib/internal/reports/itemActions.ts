@@ -15,10 +15,10 @@ import {
   MAX_IMPORT_ITEMS,
   nextPosition,
   parseImportRows,
+  selectItems,
   parseItemForm,
   previewRowsFromForm,
   type PreviewRow,
-  type Visibility,
 } from "./reports";
 
 export type ImportPreview = { rows: PreviewRow[]; itemDate: string; ignored: string[]; text: string; clientId: string };
@@ -34,8 +34,8 @@ export const ITEM_OK_MESSAGES: Record<string, string> = {
   item_added_outside: "Ítem agregado, pero su fecha cae fuera del período de este reporte: no se ve acá.",
   item_saved: "Ítem guardado.",
   item_saved_outside: "Ítem guardado, pero su fecha quedó fuera del período de este reporte: ya no se ve acá.",
-  item_excluded: "Ítem quitado de los reportes.",
-  item_restored: "Ítem incluido de nuevo en los reportes.",
+  item_excluded: "Ítem quitado de este reporte.",
+  item_restored: "Ítem incluido de nuevo en este reporte.",
   item_deleted: "Ítem eliminado.",
   items_updated: "Listo, actualizamos los ítems.",
   items_deleted: "Ítems eliminados.",
@@ -66,6 +66,8 @@ type Options = {
   clientId: string | null;
   /** Report period, to tell the user when an item lands outside it. null = no period. */
   period: { start: string; end: string } | null;
+  /** The report being edited. Null in Novedades: there, items belong to no report. */
+  reportId?: string | null;
   defaultItemDate: string;
 };
 
@@ -86,12 +88,18 @@ export async function handleItemIntent(o: Options): Promise<ItemActionResult> {
       const parsed = parseItemForm(form);
       if (!parsed.success) return { kind: "render", addValues: values, formError: firstIssue(parsed.error) };
       const position = await nextPosition(supabase, chosenClient);
-      const { error } = await supabase
+      const { data: added, error } = await supabase
         .from("report_items")
-        .insert({ client_id: chosenClient, ...parsed.data, position, source: "manual" });
+        .insert({ client_id: chosenClient, ...parsed.data, position, source: "manual" })
+        .select("id");
       if (error) {
         console.error("[internal/items] add failed:", error);
         return redirect("error", "server");
+      }
+      // Added from a report: it goes into THAT report (when its date falls in the period).
+      if (o.reportId && inPeriod(parsed.data.item_date)) {
+        const selError = await selectItems(supabase, o.reportId, (added ?? []).map((r) => r.id as string));
+        if (selError) console.error("[internal/items] select new item failed:", selError);
       }
       return redirect("ok", inPeriod(parsed.data.item_date) ? "item_added" : "item_added_outside");
     }
@@ -113,9 +121,15 @@ export async function handleItemIntent(o: Options): Promise<ItemActionResult> {
     case "exclude_item":
     case "restore_item": {
       if (!itemId.success) return redirect("error", "invalid");
-      const visibility: Visibility = intent === "restore_item" ? "included" : "excluded";
-      const { data, error } = await scope(supabase.from("report_items").update({ visibility }).eq("id", itemId.data)).select("id");
-      if (error || !data?.length) return redirect("error", error ? "server" : "invalid");
+      // Only inside a report: it takes the item out of (or back into) THAT report's selection.
+      if (!o.reportId) return redirect("error", "invalid");
+      const { data: own } = await scope(supabase.from("report_items").select("id").eq("id", itemId.data));
+      if (!own?.length) return redirect("error", "invalid");
+      const { error } =
+        intent === "restore_item"
+          ? { error: await selectItems(supabase, o.reportId, [itemId.data]) }
+          : await supabase.from("report_selected_items").delete().eq("report_id", o.reportId).eq("item_id", itemId.data);
+      if (error) return redirect("error", "server");
       return redirect("ok", intent === "exclude_item" ? "item_excluded" : "item_restored");
     }
 
@@ -138,25 +152,34 @@ export async function handleItemIntent(o: Options): Promise<ItemActionResult> {
       return redirect("ok", "items_deleted");
     }
 
-    // The report's checklist: every listed item that is ticked goes in, every one that
-    // was in and is no longer ticked goes out. Pending / excluded ones left unticked stay as they are.
+    // The report's checklist. It only touches THIS report's selection: every listed item
+    // that is ticked goes in, every listed one that is not goes out. Ticking an item that was
+    // still "pending" also marks it as reviewed.
     case "set_selection": {
+      if (!o.reportId) return redirect("error", "invalid");
       const listed = idsFromForm(form, "all_ids");
-      const ticked = new Set(idsFromForm(form, "ids"));
+      const ticked = idsFromForm(form, "ids").filter((id) => listed.includes(id));
       if (listed.length === 0) return redirect("error", "invalid");
-      const { data: current, error: loadError } = (await scope(
-        supabase.from("report_items").select("id, visibility").in("id", listed),
-      )) as { data: { id: string; visibility: Visibility }[] | null; error: unknown };
+      // Only the client's own items can be listed, whatever the form says.
+      const { data: own, error: loadError } = await scope(supabase.from("report_items").select("id").in("id", listed));
       if (loadError) return redirect("error", "server");
-      const toInclude = (current ?? []).filter((i) => ticked.has(i.id) && i.visibility !== "included").map((i) => i.id);
-      const toExclude = (current ?? []).filter((i) => !ticked.has(i.id) && i.visibility === "included").map((i) => i.id);
-      for (const [ids, visibility] of [[toInclude, "included"], [toExclude, "excluded"]] as const) {
-        if (ids.length === 0) continue;
-        const { error } = await supabase.from("report_items").update({ visibility }).in("id", ids);
+      const ownIds = new Set((own ?? []).map((r: { id: string }) => r.id));
+      const toAdd = ticked.filter((id) => ownIds.has(id));
+      const toRemove = listed.filter((id) => ownIds.has(id) && !ticked.includes(id));
+      const addError = await selectItems(supabase, o.reportId, toAdd);
+      if (addError) {
+        console.error("[internal/items] selection failed:", addError);
+        return redirect("error", "server");
+      }
+      if (toRemove.length > 0) {
+        const { error } = await supabase.from("report_selected_items").delete().eq("report_id", o.reportId).in("item_id", toRemove);
         if (error) {
           console.error("[internal/items] selection failed:", error);
           return redirect("error", "server");
         }
+      }
+      if (toAdd.length > 0) {
+        await supabase.from("report_items").update({ visibility: "included" }).in("id", toAdd).eq("visibility", "pending");
       }
       return redirect("ok", "items_updated");
     }
@@ -192,12 +215,18 @@ export async function handleItemIntent(o: Options): Promise<ItemActionResult> {
       const parsed = parseImportRows(rows, itemDate);
       if (!parsed.success) return { kind: "render", formError: parsed.error, preview: preview() };
       const start = await nextPosition(supabase, chosenClient);
-      const { error } = await supabase
+      const { data: added, error } = await supabase
         .from("report_items")
-        .insert(parsed.items.map((item, n) => ({ client_id: chosenClient, ...item, position: start + n, source: "paste" })));
+        .insert(parsed.items.map((item, n) => ({ client_id: chosenClient, ...item, position: start + n, source: "paste" })))
+        .select("id");
       if (error) {
         console.error("[internal/items] import failed:", error);
         return redirect("error", "server");
+      }
+      // Imported from a report: everything that was imported goes into THAT report.
+      if (o.reportId && inPeriod(itemDate)) {
+        const selError = await selectItems(supabase, o.reportId, (added ?? []).map((r) => r.id as string));
+        if (selError) console.error("[internal/items] select imported failed:", selError);
       }
       return redirect("ok", inPeriod(itemDate) ? "imported" : "imported_outside");
     }
