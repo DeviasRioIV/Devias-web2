@@ -5,7 +5,7 @@
 //   3. the report itself (a sheet), editable in place.
 // A report is just a client + a period; the items are managed in "Novedades" (and can
 // also be added / imported from here).
-import { ArrowLeft, CircleCheck, Eye, Lock, Mail, Pencil, Printer, Save, Send, Trash2, TriangleAlert, EyeOff } from "@lucide/astro";
+import { ArrowLeft, CircleCheck, Eye, Lock, Mail, Pencil, Printer, Save, Send, Trash2, TriangleAlert, EyeOff, ChevronDown } from "@lucide/astro";
 import AddItemForm from "../../../../components/Internal/AddItemForm.astro";
 import ImportPanel from "../../../../components/Internal/ImportPanel.astro";
 import KeepScroll from "../../../../components/Internal/KeepScroll.astro";
@@ -336,43 +336,50 @@ const addDefaults = addValues ?? { client_id: client.id, section: "", title: "",
     <form method="post" class="card print:hidden" id="selection">
       <input type="hidden" name="intent" value="set_selection" />
       {items.map((i) => <input type="hidden" name="all_ids" value={i.id} />)}
-      <header class="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2>Novedades de este período</h2>
-          <p>
-            {items.length === 0
-              ? "Este cliente no tiene novedades con fecha en este período."
-              : `${included.length} de ${items.length} van en el reporte. Tildá las que querés incluir y guardá la selección.`}
-          </p>
-        </div>
-        <a href={itemsHref} class="btn" data-variant="outline" data-size="sm">Ver y gestionar todas las novedades</a>
-      </header>
-      {items.length > 0 && (
-        <section class="flex flex-col gap-3">
-          <div class="flex flex-wrap gap-2">
-            <button type="button" class="btn" data-variant="outline" data-size="sm" data-check="all">Incluir todas</button>
-            <button type="button" class="btn" data-variant="outline" data-size="sm" data-check="none">Quitar todas</button>
-          </div>
-          <ul class="flex flex-col divide-y rounded-lg border">
-            {items.map((item) => (
-              <li>
-                <label class="hover:bg-accent/40 flex cursor-pointer items-start gap-3 p-3">
-                  <input type="checkbox" class="input mt-1" name="ids" value={item.id} checked={selected.has(item.id)} />
-                  <span class="min-w-0 grow">
-                    <span class="flex flex-wrap items-center gap-2">
-                      <span class="font-medium">{item.title}</span>
-                      {item.visibility === "pending" && (
-                        <span class="badge border-amber-500/60 text-amber-600 dark:text-amber-400" data-variant="outline">Pendiente</span>
-                      )}
+      <details class="group" id="selection-details" open data-report={id}>
+        <summary class="flex cursor-pointer list-none flex-wrap items-start justify-between gap-3 px-6 [&::-webkit-details-marker]:hidden">
+          <span class="flex min-w-0 items-start gap-2">
+            <ChevronDown class="text-muted-foreground mt-1 size-5 shrink-0 transition-transform group-not-open:-rotate-90" />
+            <span>
+              <span class="block text-base leading-none font-semibold">Novedades de este período</span>
+              <span class="text-muted-foreground mt-1.5 block text-sm">
+                {items.length === 0
+                  ? "Este cliente no tiene novedades con fecha en este período."
+                  : `${included.length} de ${items.length} van en el reporte.`}
+                <span class="group-open:hidden"> Tocá para ver y elegir cuáles.</span>
+                <span class="hidden group-open:inline"> Tildá las que querés incluir y guardá la selección.</span>
+              </span>
+            </span>
+          </span>
+          <a href={itemsHref} class="btn" data-variant="outline" data-size="sm">Ver y gestionar todas las novedades</a>
+        </summary>
+        {items.length > 0 && (
+          <section class="mt-6 flex flex-col gap-3 px-6">
+            <div class="flex flex-wrap gap-2">
+              <button type="button" class="btn" data-variant="outline" data-size="sm" data-check="all">Incluir todas</button>
+              <button type="button" class="btn" data-variant="outline" data-size="sm" data-check="none">Quitar todas</button>
+            </div>
+            <ul class="flex flex-col divide-y rounded-lg border">
+              {items.map((item) => (
+                <li>
+                  <label class="hover:bg-accent/40 flex cursor-pointer items-start gap-3 p-3">
+                    <input type="checkbox" class="input mt-1" name="ids" value={item.id} checked={selected.has(item.id)} />
+                    <span class="min-w-0 grow">
+                      <span class="flex flex-wrap items-center gap-2">
+                        <span class="font-medium">{item.title}</span>
+                        {item.visibility === "pending" && (
+                          <span class="badge border-amber-500/60 text-amber-600 dark:text-amber-400" data-variant="outline">Pendiente</span>
+                        )}
+                      </span>
+                      <span class="text-muted-foreground block text-xs">{item.section ?? "Sin sección"} · {shortDay(item.item_date)}</span>
                     </span>
-                    <span class="text-muted-foreground block text-xs">{item.section ?? "Sin sección"} · {shortDay(item.item_date)}</span>
-                  </span>
-                </label>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+                  </label>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+      </details>
       {items.length > 0 && <footer class="flex justify-end"><button type="submit" class="btn"><Save /> Guardar selección</button></footer>}
     </form>
 
@@ -622,4 +629,13 @@ const addDefaults = addValues ?? { client_id: client.id, section: "", title: "",
     const on = button.dataset.check === "all";
     document.querySelectorAll<HTMLInputElement>('#selection input[name="ids"]').forEach((box) => (box.checked = on));
   });
+
+  // The selection card folds away (a month can bring many items). Each report remembers
+  // whether it was left open or closed, so saving (which reloads the page) keeps it as it was.
+  const details = document.querySelector<HTMLDetailsElement>("#selection-details");
+  if (details) {
+    const key = `report-selection-open:${details.dataset.report}`;
+    if (localStorage.getItem(key) === "0") details.open = false;
+    details.addEventListener("toggle", () => localStorage.setItem(key, details.open ? "1" : "0"));
+  }
 </script>
