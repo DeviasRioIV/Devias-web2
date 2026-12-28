@@ -91,3 +91,13 @@ html {
   .report-paper .paper-item { break-inside: avoid; }
   .report-paper .paper-section-title { break-after: avoid; }
 }
+
+/* A list that scrolls inside its card (Reportes / Novedades): the column titles stay put. */
+@layer components {
+  .scroll-list thead th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--card);
+  }
+}

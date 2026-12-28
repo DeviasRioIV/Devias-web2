@@ -2,9 +2,10 @@
 // "Novedades": every item of every client in one place. Filter by client and
 // period, add one, import a text (with a preview), fix them, and decide which
 // ones go into reports. The report editor then picks from these.
-import { FileText, FilterX, Search, TriangleAlert } from "@lucide/astro";
+import { FileText, FileUp, FilterX, Plus, Search, TriangleAlert } from "@lucide/astro";
 import AddItemForm from "../../../../components/Internal/AddItemForm.astro";
 import ImportPanel from "../../../../components/Internal/ImportPanel.astro";
+import DialogOpeners from "../../../../components/Internal/DialogOpeners.astro";
 import KeepScroll from "../../../../components/Internal/KeepScroll.astro";
 import PeriodPicker from "../../../../components/Internal/PeriodPicker.astro";
 import ReportsTabs from "../../../../components/Internal/ReportsTabs.astro";
@@ -99,16 +100,18 @@ const visibilityMeta: Record<Visibility, { label: string; variant: string; class
 };
 ---
 
-<InternalLayout title="Novedades" toast={flashToasts(ok, flashError)}>
-  <div class="flex flex-col gap-6">
+<InternalLayout title="Novedades" toast={flashToasts(ok, flashError)} wide>
+  <!-- From lg up the page is exactly one screen tall: filters on the left and the list in
+       the middle each scroll on their own, so the page itself never moves. -->
+  <div class="flex flex-col gap-4 lg:h-[calc(100dvh-4rem)]">
     <div class="flex flex-wrap items-start justify-between gap-3">
       <div>
         <h1 class="text-2xl font-semibold">Reportes</h1>
-        <p class="text-muted-foreground">Todo lo trabajado para cada cliente. De acá elegís qué entra en cada reporte.</p>
+        <p class="text-muted-foreground">Todo lo trabajado para cada cliente. Cada reporte elige, dentro de su período, cuáles de estas novedades lleva.</p>
       </div>
       <div class="flex flex-wrap gap-2">
-        <a href="#add-item" class="btn" data-variant="outline" onclick="document.getElementById('add-item').open = true">Agregar novedad</a>
-        <a href="#import-panel" class="btn" data-variant="outline" onclick="document.getElementById('import-panel').open = true">Importar texto</a>
+        <button type="button" class="btn" data-open-dialog="add-item"><Plus /> Agregar novedad</button>
+        <button type="button" class="btn" data-variant="outline" data-open-dialog="import-panel"><FileUp /> Importar texto</button>
       </div>
     </div>
 
@@ -120,7 +123,7 @@ const visibilityMeta: Record<Visibility, { label: string; variant: string; class
         <section>No pudimos cargar las novedades. Intentá de nuevo.</section>
       </div>
     )}
-    {formError && (
+    {formError && !addValues && !preview && (
       <div class="alert" data-variant="destructive">
         <TriangleAlert />
         <section>{formError}</section>
@@ -129,14 +132,18 @@ const visibilityMeta: Record<Visibility, { label: string; variant: string; class
 
     <datalist id="section-names">{sections.map((s) => <option value={s} />)}</datalist>
 
-    <AddItemForm clients={activeClients} values={addValues ?? defaultAddValues} open={Boolean(addValues)} />
-    <ImportPanel preview={preview} clients={activeClients} defaultDate={today} cancelHref={`${BASE}${Astro.url.search}`} />
+    <AddItemForm modal clients={activeClients} values={addValues ?? defaultAddValues} open={Boolean(addValues)} />
+    <ImportPanel modal preview={preview} clients={activeClients} defaultDate={today} cancelHref={`${BASE}${Astro.url.search}`} />
 
-    <!-- Filters -->
-    <form method="get" class="card">
-      <header><h2>Filtrar</h2></header>
-      <section class="flex flex-col gap-4">
-        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+    <div class="grid min-h-0 grow items-start gap-4 lg:grid-cols-[19rem_minmax(0,1fr)] lg:items-stretch">
+      <!-- Filters -->
+      <form method="get" class="card min-h-0 gap-0 py-0 lg:overflow-y-auto" aria-label="Filtros">
+        <header class="border-b py-4"><h2 class="text-base font-semibold">Filtrar</h2></header>
+        <section class="flex flex-col gap-4 py-4">
+          <div class="field">
+            <label for="f-q" class="label">Buscar en título y texto</label>
+            <input id="f-q" class="input" name="q" maxlength="80" value={filters.q} placeholder="Por ejemplo: token" />
+          </div>
           <div class="field">
             <label for="f-client" class="label">Cliente</label>
             <select id="f-client" name="client" class="select w-full">
@@ -166,22 +173,20 @@ const visibilityMeta: Record<Visibility, { label: string; variant: string; class
               {SOURCES.map((s) => <option value={s.value} selected={filters.source === s.value}>{s.label}</option>)}
             </select>
           </div>
-        </div>
-        <PeriodPicker start={filters.from ?? ""} end={filters.to ?? ""} presets={presets} startName="from" endName="to" required={false} />
-        <div class="field">
-          <label for="f-q" class="label">Buscar en título y texto</label>
-          <div class="flex gap-2">
-            <input id="f-q" class="input grow" name="q" maxlength="80" value={filters.q} placeholder="Por ejemplo: token" />
-            <button type="submit" class="btn"><Search /> Filtrar</button>
-            {active && <a href={BASE} class="btn" data-variant="outline"><FilterX /> Limpiar filtros</a>}
+          <div>
+            <p class="label mb-2">Fecha de la novedad</p>
+            <PeriodPicker start={filters.from ?? ""} end={filters.to ?? ""} presets={presets} startName="from" endName="to" required={false} compact />
           </div>
-        </div>
-      </section>
-    </form>
+        </section>
+        <footer class="bg-card sticky bottom-0 flex flex-wrap gap-2 border-t py-4">
+          <button type="submit" class="btn grow"><Search /> Filtrar</button>
+          {active && <a href={BASE} class="btn" data-variant="outline"><FilterX /> Limpiar</a>}
+        </footer>
+      </form>
 
-    <!-- List -->
-    <div class="card">
-      <header class="flex flex-wrap items-center justify-between gap-3">
+      <!-- List -->
+      <div class="card min-h-0 gap-0 py-0 lg:overflow-hidden">
+      <header class="flex flex-wrap items-center justify-between gap-3 py-4">
         <div>
           <h2>{total} {total === 1 ? "novedad" : "novedades"}{active ? " con estos filtros" : ""}</h2>
           {total > 0 && <p>Mostrando {firstShown}–{lastShown}</p>}
@@ -199,7 +204,7 @@ const visibilityMeta: Record<Visibility, { label: string; variant: string; class
         <button type="submit" class="btn" data-variant="ghost" data-size="sm" onclick="return confirm('¿Eliminar definitivamente las novedades marcadas?')">Eliminar</button>
       </form>
 
-      <section class="p-0">
+      <section class="min-h-0 grow p-0 lg:overflow-y-auto">
         {items.length === 0 ? (
           <p class="text-muted-foreground p-8 text-center text-sm">
             {active ? "Ninguna novedad coincide con estos filtros." : "Todavía no hay novedades. Agregá una o importá un texto."}
@@ -256,14 +261,16 @@ const visibilityMeta: Record<Visibility, { label: string; variant: string; class
       </section>
 
       {total > PAGE_SIZE && (
-        <footer class="flex items-center justify-between border-t">
+        <footer class="flex items-center justify-between border-t py-3">
           {filters.page > 1 ? <a href={pageHref(filters.page - 1)} class="btn" data-variant="outline" data-size="sm">← Anteriores</a> : <span></span>}
           <span class="text-muted-foreground text-sm">Página {filters.page} de {Math.ceil(total / PAGE_SIZE)}</span>
           {lastShown < total ? <a href={pageHref(filters.page + 1)} class="btn" data-variant="outline" data-size="sm">Siguientes →</a> : <span></span>}
         </footer>
       )}
+      </div>
     </div>
   </div>
+  <DialogOpeners />
   <KeepScroll />
 </InternalLayout>
 

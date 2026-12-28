@@ -1,4 +1,5 @@
 ---
+import { X } from "@lucide/astro";
 // "Agregar una novedad": one item by hand. With a fixed client (report editor) the
 // client is a hidden field; without one (Novedades) the user picks it.
 interface Props {
@@ -7,14 +8,30 @@ interface Props {
   clientId?: string;
   values: Record<string, string>;
   open?: boolean;
+  /** A pop-up opened by a button (data-open-dialog="add-item") instead of a card. */
+  modal?: boolean;
 }
-const { clients = [], clientId, values, open = false } = Astro.props;
+const { clients = [], clientId, values, open = false, modal = false } = Astro.props;
 const selectedClient = clientId ?? values.client_id ?? "";
+const Tag = modal ? "dialog" : "details";
 ---
 
-<details class="card gap-0 print:hidden" open={open} id="add-item">
-  <summary class="flex cursor-pointer items-center gap-2 px-6 font-medium">+ Agregar una novedad</summary>
-  <form method="post" class="mt-4 flex flex-col gap-4 px-6">
+<Tag
+  id="add-item"
+  class={modal ? "m-auto hidden max-h-[90dvh] w-[min(40rem,calc(100vw-2rem))] flex-col rounded-xl border bg-card p-0 text-card-foreground shadow-xl open:flex backdrop:bg-black/50 print:hidden" : "card gap-0 print:hidden"}
+  open={!modal && open}
+  data-modal-dialog={modal ? "" : undefined}
+  data-open={modal && open ? "" : undefined}
+>
+  {modal ? (
+    <header class="flex items-center justify-between gap-3 border-b px-6 py-4">
+      <h2 class="text-lg font-semibold">Agregar una novedad</h2>
+      <form method="dialog"><button class="btn" data-variant="ghost" data-size="icon" aria-label="Cerrar"><X /></button></form>
+    </header>
+  ) : (
+    <summary class="flex cursor-pointer items-center gap-2 px-6 font-medium">+ Agregar una novedad</summary>
+  )}
+  <form method="post" class={`flex flex-col gap-4 px-6 ${modal ? "overflow-y-auto py-6" : "mt-4"}`}>
     <input type="hidden" name="intent" value="add_item" />
     {clientId ? (
       <input type="hidden" name="client_id" value={clientId} />
@@ -47,4 +64,4 @@ const selectedClient = clientId ?? values.client_id ?? "";
     </div>
     <div class="flex justify-end"><button type="submit" class="btn">Agregar</button></div>
   </form>
-</details>
+</Tag>
