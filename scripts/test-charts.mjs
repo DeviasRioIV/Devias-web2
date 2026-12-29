@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { CHART_LIMITS, chartSpecSchema } from "../src/lib/internal/reports/charts/spec.ts";
 import { chartPng } from "../src/lib/internal/reports/charts/png.ts";
+import { parseChartForm, parseNumber, valuesFromSpec } from "../src/lib/internal/reports/charts/chartForm.ts";
 import { niceScale } from "../src/lib/internal/reports/charts/svg.ts";
 
 let failures = 0;
@@ -31,6 +32,28 @@ check("torta en cero", msg({ ...base, type: "pie", series: [{ name: "", values: 
 check("escala: 0..47", niceScale(0, 47), { lo: 0, hi: 50, step: 10 });
 check("escala: con negativos", niceScale(-3, 8), { lo: -5, hi: 10, step: 2.5 });
 check("escala: todo cero", niceScale(0, 0).hi > 0, true);
+
+// ---- the form -> a spec
+const fd = (pairs) => { const f = new FormData(); for (const [k, v] of pairs) f.append(k, v); return f; };
+const err = (r) => (r.success ? null : r.error);
+check("número: coma decimal", parseNumber("2,5"), 2.5);
+check("número: miles con punto y coma decimal", parseNumber("1.234,5"), 1234.5);
+check("número: punto + 3 dígitos son miles", parseNumber("1.500"), 1500);
+check("número: punto decimal", parseNumber("2.5"), 2.5);
+check("número: negativo", parseNumber("-3,5"), -3.5);
+check("número: texto no vale", parseNumber("abc"), null);
+check("número: vacío no vale", parseNumber("  "), null);
+
+const good = parseChartForm(fd([["type", "bar"], ["title", "T"], ["note", ""], ["label", "Ene"], ["label", "Feb"], ["label", ""], ["series_name", ""], ["values_0", "3,5"], ["values_0", "4"], ["values_0", ""]]));
+check("formulario: la fila vacía del final se ignora", good.success && [good.spec.labels, good.spec.series[0].values], [["Ene", "Feb"], [3.5, 4]]);
+check("formulario: dos series", parseChartForm(fd([["type", "line"], ["title", "T"], ["label", "a"], ["label", "b"], ["series_name", "X"], ["series_name", "Y"], ["values_0", "1"], ["values_0", "2"], ["values_1", "3"], ["values_1", "4"]])).success, true);
+check("formulario: valor que falta", err(parseChartForm(fd([["type", "bar"], ["title", "T"], ["label", "Ene"], ["label", "Feb"], ["series_name", ""], ["values_0", "3"], ["values_0", ""]]))), "Falta el valor de «Feb».");
+check("formulario: valor que no es número", err(parseChartForm(fd([["type", "bar"], ["title", "T"], ["label", "Ene"], ["series_name", ""], ["values_0", "mucho"]]))), "El valor «mucho» de «Ene» no es un número.");
+check("formulario: valor malo en la 2.ª serie", err(parseChartForm(fd([["type", "bar"], ["title", "T"], ["label", "Ene"], ["series_name", "A"], ["series_name", "B"], ["values_0", "1"], ["values_1", "x"]]))), "El valor «x» de «Ene» de «B» no es un número.");
+check("formulario: sin datos", err(parseChartForm(fd([["type", "bar"], ["title", "T"], ["label", ""], ["series_name", ""], ["values_0", ""]]))), "Cargá al menos un dato.");
+check("formulario: tipo inválido", err(parseChartForm(fd([["type", "donut"], ["title", "T"]]))), "Elegí el tipo de gráfico.");
+check("formulario: demasiados datos", err(parseChartForm(fd([["type", "bar"], ["title", "T"], ["series_name", ""], ...Array.from({ length: 13 }, (_, i) => [["label", `l${i}`], ["values_0", "1"]]).flat()]))), `Máximo ${CHART_LIMITS.maxPoints} datos por gráfico.`);
+check("formulario: ida y vuelta de los decimales", valuesFromSpec(good.spec).series[0].values, ["3,5", "4"]);
 
 const samples = {
   bar: { type: "bar", title: "Tickets resueltos por mes", note: "", labels: ["Ago", "Sep", "Oct", "Nov", "Dic"], series: [{ name: "", values: [18, 25, 31, 22, 40] }] },

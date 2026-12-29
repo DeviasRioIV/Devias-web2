@@ -1,0 +1,16 @@
+---
+// Live preview of the chart form: the form in, the chart as SVG out (the exact drawing that
+// later becomes the PNG). Nothing is saved. Errors come back as {error} so the form can say
+// what is missing while the user is still typing.
+import { parseChartForm } from "../../../../../../lib/internal/reports/charts/chartForm";
+import { chartSvg } from "../../../../../../lib/internal/reports/charts/svg";
+
+export const prerender = false;
+
+if (Astro.request.method !== "POST") return new Response("Method not allowed", { status: 405 });
+const form = await Astro.request.formData();
+if (String(form.get("title") ?? "").trim() === "") form.set("title", "Vista previa"); // not typed yet: not an error here
+const parsed = parseChartForm(form);
+if (!parsed.success) return Response.json({ error: parsed.error }, { status: 422 });
+return new Response(chartSvg(parsed.spec), { headers: { "Content-Type": "image/svg+xml; charset=utf-8" } });
+---

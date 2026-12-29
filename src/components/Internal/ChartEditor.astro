@@ -1,0 +1,249 @@
+---
+// Form to build a chart (type + title + data) with a live preview next to it. The preview is
+// drawn by the server with the very same code that makes the PNG used in the report and the
+// email, so what is seen here is what the client gets.
+import { Plus, Trash2, X } from "@lucide/astro";
+import { CHART_LIMITS, CHART_TYPES } from "../../lib/internal/reports/charts/spec";
+import type { ChartFormValues } from "../../lib/internal/reports/charts/chartForm";
+
+interface Props {
+  reportId: string;
+  values: ChartFormValues;
+  /** Shown above the form after a failed save. */
+  error?: string;
+  cancelHref: string;
+}
+const { reportId, values, error, cancelHref } = Astro.props;
+const cols = Math.max(values.series.length, 1);
+---
+
+<form
+  method="post"
+  id="chart-form"
+  class="grid gap-6 lg:grid-cols-[minmax(0,36rem)_minmax(0,1fr)] lg:items-start"
+  data-preview-url={`/internal/reports/${reportId}/charts/preview`}
+  data-max-points={CHART_LIMITS.maxPoints}
+  data-max-series={CHART_LIMITS.maxSeries}
+>
+  <input type="hidden" name="intent" value="save_chart" />
+
+  <div class="card">
+    <header><h2>Datos del gráfico</h2></header>
+    <section class="flex flex-col gap-5">
+      {error && (
+        <div class="alert" data-variant="destructive"><section>{error}</section></div>
+      )}
+
+      <fieldset class="grid grid-cols-3 gap-2">
+        <legend class="label mb-2">Tipo</legend>
+        {CHART_TYPES.map((t) => (
+          <label class="hover:bg-accent/40 has-[:checked]:border-primary has-[:checked]:bg-accent flex items-center justify-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium">
+            <input type="radio" class="input" name="type" value={t.value} checked={values.type === t.value} /> {t.label}
+          </label>
+        ))}
+      </fieldset>
+
+      <div class="field">
+        <label for="chart-title" class="label">Título</label>
+        <input id="chart-title" class="input" name="title" maxlength={CHART_LIMITS.title} value={values.title} placeholder="Por ejemplo: Tickets resueltos por mes" required />
+      </div>
+      <div class="field">
+        <label for="chart-note" class="label">Nota <span class="text-muted-foreground font-normal">(opcional, va debajo del gráfico)</span></label>
+        <input id="chart-note" class="input" name="note" maxlength={CHART_LIMITS.note} value={values.note} />
+      </div>
+
+      <div class="flex flex-col gap-2">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <p class="label" id="data-heading">Datos</p>
+          <p class="text-muted-foreground text-xs">Decimales con coma (2,5). Hasta {CHART_LIMITS.maxPoints} datos<span data-series-hint>{` y ${CHART_LIMITS.maxSeries} series`}</span>.</p>
+        </div>
+        <div class="overflow-x-auto rounded-lg border">
+          <table class="table" aria-labelledby="data-heading">
+            <thead>
+              <tr id="head-row">
+                <th class="min-w-36">Etiqueta</th>
+                {Array.from({ length: cols }, (_, s) => (
+                  <th data-col class="min-w-32">
+                    <span class="flex items-center gap-1">
+                      <input class="input" name="series_name" maxlength={CHART_LIMITS.seriesName} value={values.series[s]?.name ?? ""} placeholder="Nombre de la serie" aria-label={`Nombre de la serie ${s + 1}`} />
+                      <button type="button" class="btn" data-variant="ghost" data-size="icon" data-remove-col aria-label="Quitar esta serie"><X /></button>
+                    </span>
+                    <span class="text-muted-foreground text-xs font-normal" data-single-label hidden>Valor</span>
+                  </th>
+                ))}
+                <th class="w-10"></th>
+              </tr>
+            </thead>
+            <tbody id="body-rows">
+              {values.labels.map((label, i) => (
+                <tr data-row>
+                  <td><input class="input" name="label" maxlength={CHART_LIMITS.label} value={label} aria-label={`Etiqueta de la fila ${i + 1}`} /></td>
+                  {Array.from({ length: cols }, (_, s) => (
+                    <td data-col><input class="input" name={`values_${s}`} inputmode="decimal" value={values.series[s]?.values[i] ?? ""} aria-label={`Valor de la fila ${i + 1}`} /></td>
+                  ))}
+                  <td><button type="button" class="btn" data-variant="ghost" data-size="icon" data-remove-row aria-label="Quitar esta fila"><Trash2 /></button></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button type="button" class="btn" data-variant="outline" data-size="sm" id="add-row"><Plus /> Agregar fila</button>
+          <button type="button" class="btn" data-variant="outline" data-size="sm" id="add-col"><Plus /> Agregar serie</button>
+        </div>
+      </div>
+    </section>
+    <footer class="flex flex-wrap justify-end gap-2">
+      <a href={cancelHref} class="btn" data-variant="outline">Cancelar</a>
+      <button type="submit" class="btn">Guardar gráfico</button>
+    </footer>
+  </div>
+
+  <aside class="card lg:sticky lg:top-6" aria-live="polite">
+    <header><h2>Vista previa</h2><p>Así se ve en el reporte y en el mail.</p></header>
+    <section class="flex flex-col gap-3">
+      <div class="aspect-[1200/640] w-full overflow-hidden rounded-lg border bg-white">
+        <img id="chart-preview" alt="Vista previa del gráfico" class="size-full object-contain" hidden />
+        <p id="chart-preview-empty" class="text-muted-foreground flex size-full items-center justify-center p-6 text-center text-sm">Completá los datos para ver el gráfico.</p>
+      </div>
+      <p id="chart-preview-error" class="text-muted-foreground text-sm" hidden></p>
+    </section>
+  </aside>
+</form>
+
+<script>
+  const form = document.querySelector<HTMLFormElement>("#chart-form")!;
+  const head = form.querySelector<HTMLTableRowElement>("#head-row")!;
+  const body = form.querySelector<HTMLTableSectionElement>("#body-rows")!;
+  const addRow = form.querySelector<HTMLButtonElement>("#add-row")!;
+  const addCol = form.querySelector<HTMLButtonElement>("#add-col")!;
+  const maxPoints = Number(form.dataset.maxPoints);
+  const maxSeries = Number(form.dataset.maxSeries);
+
+  const type = () => form.querySelector<HTMLInputElement>('input[name="type"]:checked')?.value ?? "bar";
+  const colHeads = () => [...head.querySelectorAll<HTMLElement>("th[data-col]")];
+  const rows = () => [...body.querySelectorAll<HTMLTableRowElement>("tr[data-row]")];
+  const cellOf = (tr: HTMLTableRowElement, i: number) => tr.querySelectorAll<HTMLElement>("td[data-col]")[i];
+
+  // A pie has one series: the other columns are hidden AND disabled (so they are not sent), and
+  // come back untouched if the type is switched back.
+  function sync() {
+    const pie = type() === "pie";
+    colHeads().forEach((th, i) => {
+      const off = pie && i > 0;
+      for (const el of [th, ...rows().map((r) => cellOf(r, i))]) {
+        el.hidden = off;
+        el.querySelectorAll("input, button").forEach((c) => ((c as HTMLInputElement).disabled = off));
+      }
+      th.querySelector<HTMLInputElement>('input[name="series_name"]')!.name = "series_name";
+      rows().forEach((r) => (cellOf(r, i).querySelector("input")!.name = `values_${i}`));
+    });
+    const active = colHeads().filter((th) => !th.hidden);
+    const single = active.length === 1;
+    active.forEach((th) => {
+      th.querySelector<HTMLElement>(":scope > span:first-child")!.hidden = single;
+      th.querySelector<HTMLElement>("[data-single-label]")!.hidden = !single;
+    });
+    addCol.hidden = pie;
+    addCol.disabled = active.length >= maxSeries;
+    addRow.disabled = rows().length >= maxPoints;
+    form.querySelector<HTMLElement>("[data-series-hint]")!.hidden = pie;
+  }
+
+  function makeValueCell(i: number) {
+    const td = document.createElement("td");
+    td.dataset.col = "";
+    td.innerHTML = `<input class="input" name="values_${i}" inputmode="decimal" aria-label="Valor">`;
+    return td;
+  }
+
+  addRow.addEventListener("click", () => {
+    const tr = document.createElement("tr");
+    tr.dataset.row = "";
+    tr.innerHTML = `<td><input class="input" name="label" maxlength="30" aria-label="Etiqueta"></td>`;
+    colHeads().forEach((_, i) => tr.append(makeValueCell(i)));
+    tr.insertAdjacentHTML("beforeend", `<td><button type="button" class="btn" data-variant="ghost" data-size="icon" data-remove-row aria-label="Quitar esta fila"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg></button></td>`);
+    body.append(tr);
+    sync();
+    tr.querySelector("input")!.focus();
+  });
+
+  addCol.addEventListener("click", () => {
+    const i = colHeads().length;
+    const th = colHeads()[0].cloneNode(true) as HTMLElement;
+    th.querySelector<HTMLInputElement>('input[name="series_name"]')!.value = "";
+    th.querySelectorAll("[hidden]").forEach((el) => ((el as HTMLElement).hidden = false));
+    head.insertBefore(th, head.lastElementChild);
+    rows().forEach((r) => r.insertBefore(makeValueCell(i), r.lastElementChild));
+    sync();
+    th.querySelector("input")!.focus();
+    schedule();
+  });
+
+  form.addEventListener("click", (event) => {
+    const target = event.target as HTMLElement;
+    const rowBtn = target.closest("[data-remove-row]");
+    if (rowBtn) {
+      if (rows().length > 1) rowBtn.closest("tr")!.remove();
+      else rowBtn.closest("tr")!.querySelectorAll("input").forEach((i) => (i.value = ""));
+      sync();
+      schedule();
+    }
+    const colBtn = target.closest("[data-remove-col]");
+    if (colBtn && colHeads().length > 1) {
+      const i = colHeads().indexOf(colBtn.closest("th")!);
+      rows().forEach((r) => cellOf(r, i).remove());
+      colBtn.closest("th")!.remove();
+      sync();
+      schedule();
+    }
+  });
+
+  // ---- live preview ----------------------------------------------------------------------
+  const img = form.querySelector<HTMLImageElement>("#chart-preview")!;
+  const empty = form.querySelector<HTMLElement>("#chart-preview-empty")!;
+  const errorBox = form.querySelector<HTMLElement>("#chart-preview-error")!;
+  let timer: number | undefined;
+  let ticket = 0;
+  let blobUrl = "";
+
+  async function preview() {
+    const mine = ++ticket;
+    try {
+      const res = await fetch(form.dataset.previewUrl!, { method: "POST", body: new FormData(form) });
+      if (mine !== ticket) return;
+      if (res.ok) {
+        const url = URL.createObjectURL(new Blob([await res.text()], { type: "image/svg+xml" }));
+        img.src = url;
+        if (blobUrl) URL.revokeObjectURL(blobUrl);
+        blobUrl = url;
+        img.hidden = false;
+        img.classList.remove("opacity-40");
+        empty.hidden = true;
+        errorBox.hidden = true;
+      } else {
+        const { error } = await res.json().catch(() => ({ error: "No se pudo generar la vista previa." }));
+        errorBox.textContent = error;
+        errorBox.hidden = false;
+        img.classList.add("opacity-40"); // keep the last good one, dimmed
+      }
+    } catch {
+      if (mine === ticket) {
+        errorBox.textContent = "No se pudo generar la vista previa.";
+        errorBox.hidden = false;
+      }
+    }
+  }
+  function schedule() {
+    window.clearTimeout(timer);
+    timer = window.setTimeout(preview, 350);
+  }
+
+  form.addEventListener("input", schedule);
+  form.addEventListener("change", () => {
+    sync();
+    schedule();
+  });
+  sync();
+  preview();
+</script>

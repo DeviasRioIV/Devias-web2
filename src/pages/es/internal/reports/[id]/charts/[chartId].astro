@@ -1,0 +1,87 @@
+---
+// Create (/charts/new) or edit (/charts/<id>) one chart of a report. Saving and deleting
+// both go back to the report editor.
+import { ArrowLeft, Trash2 } from "@lucide/astro";
+import ChartEditor from "../../../../../../components/Internal/ChartEditor.astro";
+import InternalLayout from "../../../../../../layouts/InternalLayout.astro";
+import { uuidSchema } from "../../../../../../lib/internal/clients";
+import { flashToasts } from "../../../../../../lib/internal/flash";
+import { loadCharts, rowFromSpec, specFromRow } from "../../../../../../lib/internal/reports/charts/charts";
+import { chartFormValues, emptyChartValues, parseChartForm, valuesFromSpec, type ChartFormValues } from "../../../../../../lib/internal/reports/charts/chartForm";
+import { CHART_LIMITS } from "../../../../../../lib/internal/reports/charts/spec";
+
+export const prerender = false;
+
+const supabase = Astro.locals.supabase;
+const reportId = uuidSchema.safeParse(Astro.params.id);
+if (!reportId.success) return Astro.redirect("/internal/reports?error=not_found");
+const id = reportId.data;
+const here = `/internal/reports/${id}`;
+
+const { data: report } = await supabase.from("reports").select("id, title").eq("id", id).maybeSingle<{ id: string; title: string }>();
+if (!report) return Astro.redirect("/internal/reports?error=not_found");
+
+const isNew = Astro.params.chartId === "new";
+const chartId = uuidSchema.safeParse(Astro.params.chartId);
+if (!isNew && !chartId.success) return Astro.redirect(`${here}?error=chart_not_found`);
+
+const charts = await loadCharts(supabase, id);
+const existing = isNew ? null : charts.find((c) => c.id === (chartId.success ? chartId.data : ""));
+if (!isNew && !existing) return Astro.redirect(`${here}?error=chart_not_found`);
+
+let error: string | undefined;
+let values: ChartFormValues | undefined;
+
+if (Astro.request.method === "POST") {
+  const form = await Astro.request.formData();
+  const intent = String(form.get("intent") ?? "");
+  if (intent === "delete_chart" && existing) {
+    const { error: dbError } = await supabase.from("report_charts").delete().eq("id", existing.id);
+    if (dbError) {
+      console.error("[internal/charts] delete failed:", dbError);
+      error = "No pudimos eliminar el gráfico. Intentá de nuevo.";
+    } else return Astro.redirect(`${here}?ok=chart_deleted`);
+  } else {
+    const parsed = parseChartForm(form);
+    values = chartFormValues(form);
+    if (!parsed.success) error = parsed.error;
+    else if (isNew && charts.length >= CHART_LIMITS.maxPerReport) error = `Un reporte admite hasta ${CHART_LIMITS.maxPerReport} gráficos.`;
+    else {
+      const row = rowFromSpec(parsed.spec);
+      const { error: dbError } = isNew
+        ? await supabase.from("report_charts").insert({ report_id: id, ...row, sort: charts.length })
+        : await supabase.from("report_charts").update(row).eq("id", existing!.id);
+      if (!dbError) return Astro.redirect(`${here}?ok=${isNew ? "chart_added" : "chart_saved"}`);
+      console.error("[internal/charts] save failed:", dbError);
+      error = "No pudimos guardar el gráfico. Intentá de nuevo.";
+    }
+  }
+}
+
+const stored = existing ? specFromRow(existing) : null;
+const shown = values ?? (stored ? valuesFromSpec(stored) : emptyChartValues(Astro.url.searchParams.get("type") ?? "bar"));
+const title = isNew ? "Nuevo gráfico" : "Editar gráfico";
+---
+
+<InternalLayout title={`${title} · ${report.title}`} toast={flashToasts(undefined, undefined)} wide>
+  <div class="flex flex-col gap-6">
+    <div>
+      <a href={here} class="text-muted-foreground hover:text-foreground mb-2 inline-flex items-center gap-1 text-sm">
+        <ArrowLeft class="size-4" /> {report.title}
+      </a>
+      <div class="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 class="text-2xl font-semibold">{title}</h1>
+          <p class="text-muted-foreground">Barras, líneas o torta con los colores de Devias. Se agrega al final del reporte.</p>
+        </div>
+        {existing && (
+          <form method="post" onsubmit="return confirm('¿Eliminar este gráfico del reporte?')">
+            <input type="hidden" name="intent" value="delete_chart" />
+            <button type="submit" class="btn" data-variant="outline"><Trash2 /> Eliminar</button>
+          </form>
+        )}
+      </div>
+    </div>
+    <ChartEditor reportId={id} values={shown} error={error} cancelHref={here} />
+  </div>
+</InternalLayout>
