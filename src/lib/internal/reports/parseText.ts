@@ -6,6 +6,8 @@
 //   Liquidaciones – Fecha:       a short line ending with ":"                    -> item title
 //   Se modificó el ABM ...       the lines below it                              -> item description
 //   Pagos360: Se habilitó ...    "Title: description" on ONE line                -> title + description
+//   [18/05/2026] Título: ...     a leading "[dd/mm/yyyy]" is the item's date; "[mm/yyyy]" (month
+//                                only) becomes the 1st of that month               -> item date
 //   Actualización técnica        a short line with no punctuation, right before
 //                                other headings / "Title: description" lines     -> section
 //
@@ -14,7 +16,8 @@
 //
 // Standalone on purpose (no imports): scripts/test-reports.mjs runs it with Node.
 
-export type ParsedItem = { section: string | null; title: string; body: string };
+/** `date` is an ISO day (YYYY-MM-DD) when the line started with "[dd/mm/yyyy]" or "[mm/yyyy]", else null. */
+export type ParsedItem = { section: string | null; title: string; body: string; date: string | null };
 export type ParsedText = { items: ParsedItem[]; ignored: string[] };
 
 export const MAX_PASTE_CHARS = 30000;
@@ -71,6 +74,21 @@ function splitInline(line: string): { title: string; body: string } | null {
   return { title, body: m[2].trim() };
 }
 
+const DATE_PREFIX = /^\[\s*(?:(\d{1,2})\/)?(\d{1,2})\/(\d{4})\s*\]\s*/;
+
+/** Splits a leading "[18/05/2026]" / "[05/2026]" off a line. A date that does not exist is left in the text. */
+export function takeDate(line: string): { text: string; date: string | null } {
+  const m = DATE_PREFIX.exec(line);
+  if (!m) return { text: line, date: null };
+  const day = m[1] ? Number(m[1]) : 1;
+  const month = Number(m[2]);
+  const year = Number(m[3]);
+  const real = new Date(Date.UTC(year, month - 1, day));
+  if (month < 1 || month > 12 || real.getUTCMonth() !== month - 1 || real.getUTCDate() !== day) return { text: line, date: null };
+  const p = (n: number) => String(n).padStart(2, "0");
+  return { text: line.slice(m[0].length), date: `${year}-${p(month)}-${p(day)}` };
+}
+
 const SHORT_HEADING_MAX = 40;
 
 /** A short plain line ("Actualización técnica") that is followed by items or another heading. */
@@ -86,7 +104,7 @@ export function parseReportText(input: string): ParsedText {
   const ignored: string[] = [];
 
   let section: string | null = null;
-  let current: { title: string; body: string[]; inline?: boolean } | null = null;
+  let current: { title: string; body: string[]; inline?: boolean; date: string | null } | null = null;
 
   const flush = () => {
     if (!current) return;
@@ -94,16 +112,18 @@ export function parseReportText(input: string): ParsedText {
     if (current.title || body) {
       // No title line: use the start of the text, so the item can still be shown.
       const title = current.title || (body.length > 80 ? `${body.slice(0, 77).trimEnd()}…` : body);
-      items.push({ section, title, body: current.title ? body : "" });
+      items.push({ section, title, body: current.title ? body : "", date: current.date });
     }
     current = null;
   };
 
-  const nonEmpty = lines.map((l) => l.replace(/^[-•*–]\s+/, "").trim()).filter(Boolean);
+  const nonEmpty = lines.map((l) => takeDate(l.replace(/^[-•*–]\s+/, "").trim()).text).filter(Boolean);
   let index = -1;
   for (const raw of lines) {
     // A leading bullet is formatting, not content.
-    const line = raw.replace(/^[-•*–]\s+/, "").trim();
+    const stripped = raw.replace(/^[-•*–]\s+/, "").trim();
+    if (!stripped) continue;
+    const { text: line, date: lineDate } = takeDate(stripped);
     if (!line) continue;
     index++;
     const next = nonEmpty[index + 1];
@@ -129,15 +149,15 @@ export function parseReportText(input: string): ParsedText {
     const inline = current && !current.inline ? null : splitInline(line);
     if (inline) {
       flush();
-      current = { title: inline.title, body: [inline.body], inline: true };
+      current = { title: inline.title, body: [inline.body], inline: true, date: lineDate };
       continue;
     }
     if (/:\s*$/.test(line) && line.length <= TITLE_MAX) {
       flush();
-      current = { title: line.replace(/:\s*$/, "").trim(), body: [] };
+      current = { title: line.replace(/:\s*$/, "").trim(), body: [], date: lineDate };
       continue;
     }
-    if (!current) current = { title: "", body: [] };
+    if (!current) current = { title: "", body: [], date: lineDate };
     current.body.push(line);
   }
   flush();
