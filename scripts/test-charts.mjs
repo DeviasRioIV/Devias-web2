@@ -6,6 +6,9 @@ import { CHART_LIMITS, chartSpecSchema } from "../src/lib/internal/reports/chart
 import { chartPng } from "../src/lib/internal/reports/charts/png.ts";
 import { parseChartForm, parseNumber, valuesFromSpec } from "../src/lib/internal/reports/charts/chartForm.ts";
 import { isValidAnchor, parseLayout, placeCharts } from "../src/lib/internal/reports/charts/layout.ts";
+import { renderReportEmail } from "../src/lib/internal/reports/emailTemplate.ts";
+import { buildSnapshot } from "../src/lib/internal/reports/snapshot.ts";
+import { snapshotChartPngs } from "../src/lib/internal/reports/charts/mailCharts.ts";
 import { niceScale } from "../src/lib/internal/reports/charts/svg.ts";
 
 let failures = 0;
@@ -74,6 +77,39 @@ check("layout: un gráfico repetido", parseLayout(JSON.stringify([{ anchor: "sta
 check("layout: un gráfico que no es del reporte", parseLayout(JSON.stringify([{ anchor: "start", ids: ["zzz"] }]), known).ok, false);
 check("layout: ancla inválida", parseLayout(JSON.stringify([{ anchor: "item:1", ids: ["a"] }]), known).ok, false);
 check("layout: no es JSON", parseLayout("{", known).ok, false);
+
+// ---- the email
+const mk = (charts) => buildSnapshot({
+  title: "Reporte", periodLabel: "dic 2026", periodStart: "2026-12-01", periodEnd: "2026-12-31", greeting: "", intro: "", closing: "",
+  client: { id: "c", name: "ACME", brandColor: "#112233" },
+  groups: [
+    { name: "Área A", label: "Área A", items: [{ id: I(1), title: "UNO", body: "b1", item_date: "2026-12-01" }, { id: I(2), title: "DOS", body: "b2", item_date: "2026-12-02" }] },
+    { name: null, label: "Otras novedades", items: [{ id: I(3), title: "TRES", body: "b3", item_date: "2026-12-03" }] },
+  ],
+  charts,
+});
+const mc = (id, title, anchor, sort = 0) => ({ id, type: "bar", title, note: id === "g1" ? "una nota" : "", labels: ["a", "b"], series: [{ name: "", values: [1, 2.5] }], anchor, sort });
+const withCharts = mk([mc("g1", "G-INICIO", "start"), mc("g2", "G-SECCION", "section-other"), mc("g3", "G-DESPUES-DOS", `item:${I(2)}`), mc("g4", "G-FINAL", "end"), mc("g5", "G-HUERFANO", "item:00000000-0000-4000-8000-000000000099")]);
+const refs = new Map(["g1", "g2", "g3", "g4", "g5"].map((id, n) => [id, { kind: "cid", cid: `chart-${n + 1}` }]));
+const mail = renderReportEmail(withCharts, { baseUrl: "https://x.test", logo: null, charts: refs });
+const at = (needle) => mail.html.indexOf(needle);
+check("mail: orden de los gráficos entre los bloques", [at("G-INICIO") < at("Área A"), at(">DOS<") < at("G-DESPUES-DOS"), at("G-DESPUES-DOS") < at(">TRES<"), at("G-SECCION") < at("Otras novedades"), at(">TRES<") < at("G-FINAL"), at("G-FINAL") < at("G-HUERFANO")], [true, true, true, true, true, true]);
+check("mail: las imágenes van por cid y con texto alternativo", [mail.html.includes('src="cid:chart-1"'), mail.html.includes('alt="G-INICIO"')], [true, true]);
+check("mail: la nota del gráfico", mail.html.includes("una nota"), true);
+check("mail (texto): título y números en su lugar", [mail.text.includes("[Gráfico] G-FINAL"), mail.text.includes("- b: 2,5"), mail.text.indexOf("DOS:") < mail.text.indexOf("[Gráfico] G-DESPUES-DOS")], [true, true, true]);
+const noRefs = renderReportEmail(withCharts, { baseUrl: "https://x.test", logo: null });
+check("mail: sin imagen para un gráfico, ese gráfico no sale (el mail sí)", [noRefs.html.includes("G-INICIO"), noRefs.html.includes(">UNO<")], [false, true]);
+const dataMail = renderReportEmail(withCharts, { baseUrl: "https://x.test", logo: null, charts: new Map([["g1", { kind: "data", url: "data:image/png;base64,AAAA" }], ["g2", { kind: "data", url: "javascript:alert(1)" }]]) });
+check("mail: data: solo PNG; otra cosa se descarta", [dataMail.html.includes('src="data:image/png;base64,AAAA"'), dataMail.html.includes("javascript:"), dataMail.html.includes("G-SECCION")], [true, false, false]);
+const old = renderReportEmail(mk([]), { baseUrl: "https://x.test", logo: null });
+const oldNoIds = JSON.parse(JSON.stringify(mk([])));
+for (const sec of oldNoIds.sections) for (const it of sec.items) delete it.id;
+check("mail: un snapshot sin gráficos (o viejo, sin ids) sale igual", renderReportEmail(oldNoIds, { baseUrl: "https://x.test", logo: null }).html, old.html);
+check("snapshot: sin gráficos no agrega el campo", "charts" in mk([]), false);
+const pngs = await snapshotChartPngs(withCharts);
+check("PNGs del snapshot: uno por gráfico, y válidos", [pngs.size, [...pngs.values()].every((b) => b.subarray(1, 4).toString() === "PNG")], [5, true]);
+const broken = mk([{ ...mc("x1", "ROTO", "end"), labels: [], series: [{ name: "", values: [] }] }, mc("x2", "BIEN", "end")]);
+check("PNGs: un gráfico que no se puede dibujar se omite, los demás salen", [...(await snapshotChartPngs(broken)).keys()].includes("x2"), true);
 
 const samples = {
   bar: { type: "bar", title: "Tickets resueltos por mes", note: "", labels: ["Ago", "Sep", "Oct", "Nov", "Dic"], series: [{ name: "", values: [18, 25, 31, 22, 40] }] },

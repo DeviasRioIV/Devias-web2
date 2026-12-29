@@ -11,7 +11,8 @@ import { z } from "zod";
 import { LOGO_BUCKET } from "../clientLogo";
 import { toEmailLogo } from "./emailLogo";
 import { mailMode, sendMail, sleep, type MailAttachment } from "../alerts/send";
-import { renderReportEmail, type LogoRef } from "./emailTemplate";
+import { snapshotChartPngs } from "./charts/mailCharts";
+import { renderReportEmail, type ChartRef, type LogoRef } from "./emailTemplate";
 import type { ReportSnapshot } from "./snapshot";
 
 export const MAX_RECIPIENTS = 20;
@@ -80,7 +81,17 @@ export async function sendReportToClient(opts: {
 
   const attachment = await logoAttachment(opts.supabase, opts.logoPath);
   const logo: LogoRef = attachment ? { kind: "cid", cid: attachment.contentId } : null;
-  const mail = renderReportEmail(opts.snapshot, { baseUrl: opts.baseUrl, logo, test: opts.test });
+  // Each chart travels as an inline PNG, drawn from the snapshot (what is recorded below).
+  const chartPngs = await snapshotChartPngs(opts.snapshot);
+  const chartAttachments: MailAttachment[] = [];
+  const chartRefs = new Map<string, ChartRef>();
+  for (const [index, [chartId, content]] of [...chartPngs].entries()) {
+    const cid = `chart-${index + 1}`;
+    chartAttachments.push({ filename: `grafico-${index + 1}.png`, content, contentType: "image/png", contentId: cid });
+    chartRefs.set(chartId, { kind: "cid", cid });
+  }
+  const attachments = [...(attachment ? [attachment] : []), ...chartAttachments];
+  const mail = renderReportEmail(opts.snapshot, { baseUrl: opts.baseUrl, logo, test: opts.test, charts: chartRefs });
 
   const results: RecipientResult[] = [];
   for (const [n, recipient] of opts.recipients.entries()) {
@@ -92,7 +103,7 @@ export async function sendReportToClient(opts: {
         html: mail.html,
         text: mail.text,
         replyTo: opts.replyTo,
-        attachments: attachment ? [attachment] : undefined,
+        attachments: attachments.length > 0 ? attachments : undefined,
       },
       mode,
     );

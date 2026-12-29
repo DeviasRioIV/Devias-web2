@@ -6,6 +6,8 @@ import { siteBaseUrl } from "../../../../../lib/internal/alerts/send";
 import { uuidSchema } from "../../../../../lib/internal/clients";
 import { renderReportEmail } from "../../../../../lib/internal/reports/emailTemplate";
 import { loadReportSnapshot } from "../../../../../lib/internal/reports/loadSnapshot";
+import { snapshotChartPngs } from "../../../../../lib/internal/reports/charts/mailCharts";
+import type { ChartRef } from "../../../../../lib/internal/reports/emailTemplate";
 
 export const prerender = false;
 
@@ -16,9 +18,15 @@ if (!loaded) return new Response("Not found", { status: 404 });
 
 const logos = await signedLogoUrls(supabase, [loaded.logoPath]);
 const logoUrl = loaded.logoPath ? logos.get(loaded.logoPath) : undefined;
+// The preview shows each chart as a data: URL (the real mail attaches it).
+const charts = new Map<string, ChartRef>();
+for (const [chartId, png] of await snapshotChartPngs(loaded.snapshot)) {
+  charts.set(chartId, { kind: "data", url: `data:image/png;base64,${png.toString("base64")}` });
+}
 const html = renderReportEmail(loaded.snapshot, {
   baseUrl: siteBaseUrl(Astro.url),
   logo: logoUrl ? { kind: "url", url: logoUrl } : null,
+  charts,
 }).html.replace("<head>", '<head>\n  <base target="_blank">');
 
 return new Response(html, {
