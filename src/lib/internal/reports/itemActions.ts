@@ -200,7 +200,7 @@ export async function handleItemIntent(o: Options): Promise<ItemActionResult> {
         kind: "render",
         preview: {
           ...base,
-          rows: result.items.map((i) => ({ section: i.section ?? "", title: i.title, body: i.body, include: true })),
+          rows: result.items.map((i) => ({ section: i.section ?? "", title: i.title, body: i.body, include: true, date: i.date ?? "" })),
           ignored: result.ignored,
         },
       };
@@ -218,17 +218,18 @@ export async function handleItemIntent(o: Options): Promise<ItemActionResult> {
       const { data: added, error } = await supabase
         .from("report_items")
         .insert(parsed.items.map((item, n) => ({ client_id: chosenClient, ...item, position: start + n, source: "paste" })))
-        .select("id");
+        .select("id, item_date");
       if (error) {
         console.error("[internal/items] import failed:", error);
         return redirect("error", "server");
       }
-      // Imported from a report: everything that was imported goes into THAT report.
-      if (o.reportId && inPeriod(itemDate)) {
-        const selError = await selectItems(supabase, o.reportId, (added ?? []).map((r) => r.id as string));
+      // Imported from a report: the ones dated inside its period go into THAT report.
+      const inside = (added ?? []).filter((r) => inPeriod(r.item_date as string)).map((r) => r.id as string);
+      if (o.reportId && inside.length > 0) {
+        const selError = await selectItems(supabase, o.reportId, inside);
         if (selError) console.error("[internal/items] select imported failed:", selError);
       }
-      return redirect("ok", inPeriod(itemDate) ? "imported" : "imported_outside");
+      return redirect("ok", inside.length === (added ?? []).length ? "imported" : "imported_outside");
     }
 
     default:
