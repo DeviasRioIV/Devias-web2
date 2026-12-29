@@ -5,7 +5,7 @@
 //   3. the report itself (a sheet), editable in place.
 // A report is just a client + a period; the items are managed in "Novedades" (and can
 // also be added / imported from here).
-import { ArrowLeft, CircleCheck, Eye, Lock, Mail, Pencil, Printer, Save, Send, Trash2, TriangleAlert, EyeOff, ChevronDown, ChartColumn, Plus } from "@lucide/astro";
+import { ArrowLeft, CircleCheck, Eye, Lock, Mail, Pencil, Printer, Save, Send, Trash2, TriangleAlert, EyeOff, ChevronDown, ChartColumn, Plus, GripVertical, ArrowUp, ArrowDown } from "@lucide/astro";
 import AddItemForm from "../../../../components/Internal/AddItemForm.astro";
 import ImportPanel from "../../../../components/Internal/ImportPanel.astro";
 import KeepScroll from "../../../../components/Internal/KeepScroll.astro";
@@ -22,6 +22,7 @@ import { PRESETS, periodLabel, presetRange, shortDay, todayAR } from "../../../.
 import { groupBySection } from "../../../../lib/internal/reports/group";
 import { loadCharts } from "../../../../lib/internal/reports/charts/charts";
 import { CHART_LIMITS, CHART_TYPES } from "../../../../lib/internal/reports/charts/spec";
+import { ANCHOR_END, ANCHOR_START, parseLayout, placeCharts, sectionAnchor } from "../../../../lib/internal/reports/charts/layout";
 import {
   ITEM_ERROR_MESSAGES,
   ITEM_OK_MESSAGES,
@@ -165,6 +166,21 @@ if (Astro.request.method === "POST") {
     }
     if (!data?.length) return back("error", "forbidden");
     return Astro.redirect("/internal/reports?ok=deleted");
+  } else if (intent === "save_chart_layout") {
+    const known = new Set((await loadCharts(supabase, id)).map((c) => c.id));
+    const layout = parseLayout(String(form.get("layout") ?? ""), known);
+    if (!layout.ok) return new Response("Invalid layout", { status: 400 });
+    let order = 0;
+    for (const entry of layout.entries) {
+      for (const chartId of entry.ids) {
+        const { error } = await supabase.from("report_charts").update({ anchor: entry.anchor, sort: order++ }).eq("id", chartId).eq("report_id", id);
+        if (error) {
+          console.error("[internal/charts] layout failed:", error);
+          return new Response("Server error", { status: 500 });
+        }
+      }
+    }
+    return new Response(null, { status: 204 });
   } else {
     // Everything about items is shared with the "Novedades" screen.
     const result = await handleItemIntent({ supabase, form, intent, clientId: report.client_id, period, reportId: id, defaultItemDate });
@@ -216,6 +232,8 @@ const localMode = mailMode() === "preview";
 const defaultSubject = `${report.title} – ${periodLabel(period.start, period.end)}`; // same as reportSubject() of the snapshot
 const included = items.filter((i) => selected.has(i.id));
 const groups = groupBySection(included);
+const placed = placeCharts(groups.map((g) => ({ name: g.name, itemIds: g.items.map((i) => i.id) })), charts);
+const chartHref = (c: { id: string; updated_at: string }) => `${here}/charts/${c.id}/image?v=${encodeURIComponent(c.updated_at)}`;
 const logoUrl = client.logo_path ? (logos.get(client.logo_path) ?? null) : null;
 const accent = client.brand_color && /^#[0-9a-f]{6}$/i.test(client.brand_color) ? client.brand_color : DEFAULT_BRAND_COLOR;
 const label = periodLabel(period.start, period.end);
@@ -397,7 +415,7 @@ const addDefaults = addValues ?? { client_id: client.id, section: "", title: "",
           <h2 class="flex items-center gap-2"><ChartColumn class="size-5" /> Gráficos</h2>
           <p>
             {charts.length === 0
-              ? "Barras, líneas o torta con los colores de Devias, para mostrar números en el reporte."
+              ? "Barras, líneas o torta con los colores de Devias. Una vez agregado, lo arrastrás en la vista previa hasta donde quieras mostrarlo."
               : `${charts.length} de ${CHART_LIMITS.maxPerReport} gráficos en este reporte.`}
           </p>
         </div>
@@ -579,7 +597,7 @@ const addDefaults = addValues ?? { client_id: client.id, section: "", title: "",
     <div class="min-w-0 lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto print:static print:max-h-none print:overflow-visible">
       <p class="text-muted-foreground mb-2 text-xs print:hidden">Vista previa. Los cambios se ven acá apenas los guardás.</p>
     <!-- 3. THE REPORT: this sheet is what the client receives -->
-    <article class="report-paper mx-auto w-full max-w-3xl rounded-xl border p-6 shadow-sm lg:p-8" style={`--paper-accent: ${accent}`}>
+    <article class="report-paper relative mx-auto w-full max-w-3xl rounded-xl border p-6 shadow-sm lg:p-8" style={`--paper-accent: ${accent}`}>
       <div class="flex items-center justify-between gap-4">
         {logoUrl ? (
           <img src={logoUrl} alt={client.name} class="max-h-14 w-auto max-w-[220px] object-contain" />
@@ -596,12 +614,48 @@ const addDefaults = addValues ?? { client_id: client.id, section: "", title: "",
       {report.greeting && <p class="mt-6">{report.greeting}</p>}
       {report.intro && <p class="mt-3 whitespace-pre-line">{report.intro}</p>}
 
+<div class="chart-slot" data-slot={ANCHOR_START}>
+      {(placed.start).map((c) => (
+        <figure class="paper-chart mt-6" data-chart-id={c.id}>
+          <div class="paper-chart-tools print:hidden">
+            <span class="paper-muted inline-flex cursor-grab items-center gap-1 text-xs" data-chart-handle title="Arrastrá para moverlo"><GripVertical class="size-4" /> Mover</span>
+            <span class="flex items-center gap-1">
+              <button type="button" class="btn" data-variant="ghost" data-size="icon" data-chart-move="up" aria-label="Subir este gráfico"><ArrowUp /></button>
+              <button type="button" class="btn" data-variant="ghost" data-size="icon" data-chart-move="down" aria-label="Bajar este gráfico"><ArrowDown /></button>
+              <a href={`${here}/charts/${c.id}`} class="paper-muted inline-flex items-center gap-1 px-1 text-xs"><Pencil class="size-3" /> Editar</a>
+            </span>
+          </div>
+          <figcaption class="font-semibold">{c.title}</figcaption>
+          <img src={chartHref(c)} alt={c.title} width="1200" height="640" loading="lazy" draggable="false" class="mt-2 h-auto w-full rounded border bg-white" />
+          {c.note && <p class="paper-muted mt-1 text-xs">{c.note}</p>}
+        </figure>
+      ))}
+    </div>
+
       {groups.length === 0 ? (
         <div class="paper-muted mt-8 rounded-lg border border-dashed p-8 text-center text-sm print:hidden">
           No hay novedades en este reporte. Tildá algunas arriba, agregá una, importá un texto o cambiá el período.
         </div>
       ) : (
         groups.map((group) => (
+          <Fragment>
+          <div class="chart-slot" data-slot={sectionAnchor(group.name)}>
+      {(placed.beforeSection.get(sectionAnchor(group.name)) ?? []).map((c) => (
+        <figure class="paper-chart mt-6" data-chart-id={c.id}>
+          <div class="paper-chart-tools print:hidden">
+            <span class="paper-muted inline-flex cursor-grab items-center gap-1 text-xs" data-chart-handle title="Arrastrá para moverlo"><GripVertical class="size-4" /> Mover</span>
+            <span class="flex items-center gap-1">
+              <button type="button" class="btn" data-variant="ghost" data-size="icon" data-chart-move="up" aria-label="Subir este gráfico"><ArrowUp /></button>
+              <button type="button" class="btn" data-variant="ghost" data-size="icon" data-chart-move="down" aria-label="Bajar este gráfico"><ArrowDown /></button>
+              <a href={`${here}/charts/${c.id}`} class="paper-muted inline-flex items-center gap-1 px-1 text-xs"><Pencil class="size-3" /> Editar</a>
+            </span>
+          </div>
+          <figcaption class="font-semibold">{c.title}</figcaption>
+          <img src={chartHref(c)} alt={c.title} width="1200" height="640" loading="lazy" draggable="false" class="mt-2 h-auto w-full rounded border bg-white" />
+          {c.note && <p class="paper-muted mt-1 text-xs">{c.note}</p>}
+        </figure>
+      ))}
+    </div>
           <section class="mt-8">
             <div class="paper-section-title flex items-center justify-between gap-3 border-b pb-1" style="border-color: color-mix(in srgb, var(--paper-accent) 35%, white)">
               <h3 class="paper-section text-sm font-bold tracking-wide uppercase">{group.label}</h3>
@@ -648,14 +702,50 @@ const addDefaults = addValues ?? { client_id: client.id, section: "", title: "",
                       </div>
                     </form>
                   </details>
+                  <div class="chart-slot" data-slot={`item:${item.id}`}>
+      {(placed.afterItem.get(item.id) ?? []).map((c) => (
+        <figure class="paper-chart mt-6" data-chart-id={c.id}>
+          <div class="paper-chart-tools print:hidden">
+            <span class="paper-muted inline-flex cursor-grab items-center gap-1 text-xs" data-chart-handle title="Arrastrá para moverlo"><GripVertical class="size-4" /> Mover</span>
+            <span class="flex items-center gap-1">
+              <button type="button" class="btn" data-variant="ghost" data-size="icon" data-chart-move="up" aria-label="Subir este gráfico"><ArrowUp /></button>
+              <button type="button" class="btn" data-variant="ghost" data-size="icon" data-chart-move="down" aria-label="Bajar este gráfico"><ArrowDown /></button>
+              <a href={`${here}/charts/${c.id}`} class="paper-muted inline-flex items-center gap-1 px-1 text-xs"><Pencil class="size-3" /> Editar</a>
+            </span>
+          </div>
+          <figcaption class="font-semibold">{c.title}</figcaption>
+          <img src={chartHref(c)} alt={c.title} width="1200" height="640" loading="lazy" draggable="false" class="mt-2 h-auto w-full rounded border bg-white" />
+          {c.note && <p class="paper-muted mt-1 text-xs">{c.note}</p>}
+        </figure>
+      ))}
+    </div>
                 </div>
               ))}
             </div>
           </section>
+          </Fragment>
         ))
       )}
+      <div class="chart-slot" data-slot={ANCHOR_END}>
+      {(placed.end).map((c) => (
+        <figure class="paper-chart mt-6" data-chart-id={c.id}>
+          <div class="paper-chart-tools print:hidden">
+            <span class="paper-muted inline-flex cursor-grab items-center gap-1 text-xs" data-chart-handle title="Arrastrá para moverlo"><GripVertical class="size-4" /> Mover</span>
+            <span class="flex items-center gap-1">
+              <button type="button" class="btn" data-variant="ghost" data-size="icon" data-chart-move="up" aria-label="Subir este gráfico"><ArrowUp /></button>
+              <button type="button" class="btn" data-variant="ghost" data-size="icon" data-chart-move="down" aria-label="Bajar este gráfico"><ArrowDown /></button>
+              <a href={`${here}/charts/${c.id}`} class="paper-muted inline-flex items-center gap-1 px-1 text-xs"><Pencil class="size-3" /> Editar</a>
+            </span>
+          </div>
+          <figcaption class="font-semibold">{c.title}</figcaption>
+          <img src={chartHref(c)} alt={c.title} width="1200" height="640" loading="lazy" draggable="false" class="mt-2 h-auto w-full rounded border bg-white" />
+          {c.note && <p class="paper-muted mt-1 text-xs">{c.note}</p>}
+        </figure>
+      ))}
+    </div>
 
       {report.closing && <p class="mt-10 whitespace-pre-line">{report.closing}</p>}
+      <div id="chart-drop-line" class="chart-drop-line print:hidden" hidden></div>
     </article>
     </div>
     </div>
@@ -672,6 +762,100 @@ const addDefaults = addValues ?? { client_id: client.id, section: "", title: "",
     const on = button.dataset.check === "all";
     document.querySelectorAll<HTMLInputElement>('#selection input[name="ids"]').forEach((box) => (box.checked = on));
   });
+
+  // ---- Charts in the sheet: drag them (or use the arrows) to another place between blocks.
+  // Slots are the places a chart can sit: [data-slot="<anchor>"], see charts/layout.ts.
+  const sheet = document.querySelector<HTMLElement>(".report-paper");
+  if (sheet && sheet.querySelector("[data-chart-id]")) {
+    const line = sheet.querySelector<HTMLElement>("#chart-drop-line")!;
+    const slots = () => [...sheet.querySelectorAll<HTMLElement>("[data-slot]")];
+    const chartsIn = (slot: HTMLElement) => [...slot.querySelectorAll<HTMLElement>(":scope > [data-chart-id]")];
+    let dragged: HTMLElement | null = null;
+    let target: HTMLElement | null = null;
+
+    async function save() {
+      const layout = slots().map((s) => ({ anchor: s.dataset.slot!, ids: chartsIn(s).map((f) => f.dataset.chartId!) })).filter((l) => l.ids.length > 0);
+      const body = new FormData();
+      body.set("intent", "save_chart_layout");
+      body.set("layout", JSON.stringify(layout));
+      const res = await fetch(location.pathname, { method: "POST", body }).catch(() => null);
+      if (!res || !res.ok) location.reload(); // out of sync with the server: show what is really saved
+    }
+
+    // Where a chart would land if dropped at height y: the slot whose edge is closest. A slot with
+    // charts already receives it after them (bottom edge); an empty one is just a line (top edge).
+    function nearest(y: number) {
+      let best: { slot: HTMLElement; edge: number } | null = null;
+      for (const slot of slots()) {
+        const rect = slot.getBoundingClientRect();
+        const others = chartsIn(slot).filter((f) => f !== dragged);
+        const edge = others.length > 0 ? rect.bottom : rect.top;
+        if (!best || Math.abs(edge - y) < Math.abs(best.edge - y)) best = { slot, edge };
+      }
+      return best;
+    }
+
+    sheet.addEventListener("mousedown", (event) => {
+      const handle = (event.target as HTMLElement).closest("[data-chart-handle]");
+      if (handle) handle.closest<HTMLElement>("[data-chart-id]")!.draggable = true;
+    });
+    sheet.addEventListener("dragstart", (event) => {
+      const figure = (event.target as HTMLElement).closest<HTMLElement>("[data-chart-id]");
+      if (!figure || !figure.draggable) return;
+      dragged = figure;
+      event.dataTransfer!.effectAllowed = "move";
+      event.dataTransfer!.setData("text/plain", figure.dataset.chartId!);
+      requestAnimationFrame(() => figure.classList.add("opacity-40"));
+    });
+    sheet.addEventListener("dragover", (event) => {
+      if (!dragged) return;
+      event.preventDefault();
+      event.dataTransfer!.dropEffect = "move";
+      const hit = nearest(event.clientY);
+      if (!hit) return;
+      target = hit.slot;
+      const box = sheet.getBoundingClientRect();
+      line.style.top = `${hit.edge - box.top}px`;
+      line.hidden = false;
+    });
+    sheet.addEventListener("drop", (event) => {
+      if (!dragged || !target) return;
+      event.preventDefault();
+      target.append(dragged);
+      save();
+    });
+    sheet.addEventListener("dragend", () => {
+      if (dragged) {
+        dragged.classList.remove("opacity-40");
+        dragged.draggable = false;
+      }
+      dragged = null;
+      target = null;
+      line.hidden = true;
+    });
+
+    // Arrows: same thing without a mouse (keyboard, phone). Within a slot they reorder; at its
+    // edge they hop to the neighbouring slot.
+    sheet.addEventListener("click", (event) => {
+      const button = (event.target as HTMLElement).closest<HTMLElement>("[data-chart-move]");
+      if (!button) return;
+      const figure = button.closest<HTMLElement>("[data-chart-id]")!;
+      const slot = figure.parentElement as HTMLElement;
+      const up = button.dataset.chartMove === "up";
+      const sibling = (up ? figure.previousElementSibling : figure.nextElementSibling) as HTMLElement | null;
+      if (sibling?.matches("[data-chart-id]")) {
+        slot.insertBefore(figure, up ? sibling : sibling.nextElementSibling);
+      } else {
+        const all = slots();
+        const next = all[all.indexOf(slot) + (up ? -1 : 1)];
+        if (!next) return;
+        if (up) next.append(figure);
+        else next.prepend(figure);
+      }
+      figure.scrollIntoView({ block: "nearest" });
+      save();
+    });
+  }
 
   // The selection card folds away (a month can bring many items). Each report remembers
   // whether it was left open or closed, so saving (which reloads the page) keeps it as it was.

@@ -72,7 +72,7 @@ const title = isNew ? "Nuevo gráfico" : "Editar gráfico";
       <div class="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 class="text-2xl font-semibold">{title}</h1>
-          <p class="text-muted-foreground">Barras, líneas o torta con los colores de Devias. Se agrega al final del reporte.</p>
+          <p class="text-muted-foreground">Barras, líneas o torta con los colores de Devias. Se agrega al final del reporte y después lo arrastrás en la vista previa.</p>
         </div>
         {existing && (
           <form method="post" onsubmit="return confirm('¿Eliminar este gráfico del reporte?')">
