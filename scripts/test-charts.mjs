@@ -1,0 +1,55 @@
+// Checks for src/lib/internal/reports/charts/*. Run: node scripts/test-charts.mjs [outDir]
+// With an outDir it also writes a sample PNG of each type there (to look at them).
+import fs from "node:fs";
+import path from "node:path";
+import { CHART_LIMITS, chartSpecSchema } from "../src/lib/internal/reports/charts/spec.ts";
+import { chartPng } from "../src/lib/internal/reports/charts/png.ts";
+import { niceScale } from "../src/lib/internal/reports/charts/svg.ts";
+
+let failures = 0;
+const check = (label, actual, expected) => {
+  const ok = JSON.stringify(actual) === JSON.stringify(expected);
+  if (!ok) failures++;
+  console.log(`${ok ? "ok  " : "FAIL"} ${label}${ok ? "" : `\n       got      ${JSON.stringify(actual)}\n       expected ${JSON.stringify(expected)}`}`);
+};
+const msg = (spec) => { const r = chartSpecSchema.safeParse(spec); return r.success ? null : r.error.issues[0].message; };
+const base = { type: "bar", title: "Tickets", note: "", labels: ["Ene", "Feb", "Mar"], series: [{ name: "", values: [3, 5, 2] }] };
+
+check("válido: barras", msg(base), null);
+check("válido: línea con 2 series con nombre", msg({ ...base, type: "line", series: [{ name: "A", values: [1, 2, 3] }, { name: "B", values: [3, 2, 1] }] }), null);
+check("válido: torta", msg({ ...base, type: "pie" }), null);
+check("sin título", msg({ ...base, title: "  " }), "El gráfico necesita un título.");
+check("límite de datos", msg({ ...base, labels: Array(CHART_LIMITS.maxPoints + 1).fill("x"), series: [{ name: "", values: Array(CHART_LIMITS.maxPoints + 1).fill(1) }] }), `Máximo ${CHART_LIMITS.maxPoints} datos por gráfico.`);
+check("límite de series", msg({ ...base, series: Array(CHART_LIMITS.maxSeries + 1).fill({ name: "s", values: [1, 2, 3] }) }), `Máximo ${CHART_LIMITS.maxSeries} series por gráfico.`);
+check("valores de menos", msg({ ...base, series: [{ name: "", values: [1, 2] }] }), "La serie 1 tiene 2 valores y hay 3 etiquetas.");
+check("valor que no es número", msg({ ...base, series: [{ name: "", values: [1, "x", 3] }] }), "Todos los valores tienen que ser números.");
+check("etiqueta vacía", msg({ ...base, labels: ["a", "", "c"] }), "Hay una etiqueta vacía.");
+check("varias series necesitan nombre", msg({ ...base, series: [{ name: "A", values: [1, 2, 3] }, { name: "", values: [1, 2, 3] }] }), "Poné un nombre a la serie 2: se usa en la leyenda.");
+check("torta con 2 series", msg({ ...base, type: "pie", series: [{ name: "A", values: [1, 2, 3] }, { name: "B", values: [1, 2, 3] }] }), "La torta lleva una sola serie.");
+check("torta con negativos", msg({ ...base, type: "pie", series: [{ name: "", values: [1, -2, 3] }] }), "La torta no admite valores negativos.");
+check("torta en cero", msg({ ...base, type: "pie", series: [{ name: "", values: [0, 0, 0] }] }), "La torta necesita al menos un valor mayor que cero.");
+check("escala: 0..47", niceScale(0, 47), { lo: 0, hi: 50, step: 10 });
+check("escala: con negativos", niceScale(-3, 8), { lo: -5, hi: 10, step: 2.5 });
+check("escala: todo cero", niceScale(0, 0).hi > 0, true);
+
+const samples = {
+  bar: { type: "bar", title: "Tickets resueltos por mes", note: "", labels: ["Ago", "Sep", "Oct", "Nov", "Dic"], series: [{ name: "", values: [18, 25, 31, 22, 40] }] },
+  line: { type: "line", title: "Incidentes", note: "", labels: ["Ago", "Sep", "Oct", "Nov", "Dic", "Ene"], series: [{ name: "Críticos", values: [8, 6, 7, 3, 2, 1] }, { name: "Menores", values: [20, 24, 19, 25, 16, 14] }] },
+  pie: { type: "pie", title: "Horas por área", note: "", labels: ["Gestión Financiera", "Contable", "Prestaciones", "Beneficiarios", "DIPRES", "App móvil"], series: [{ name: "", values: [120, 95, 40, 55, 30, 22] }] },
+  neg: { type: "bar", title: "Balance", note: "", labels: ["Q1", "Q2", "Q3"], series: [{ name: "A", values: [-5, 12, 7] }, { name: "B", values: [3, -2, 9] }] },
+  one: { type: "pie", title: "Uno", note: "", labels: ["Todo"], series: [{ name: "", values: [10] }] },
+  max: { type: "bar", title: "Máximo", note: "", labels: Array.from({ length: 12 }, (_, i) => `Categoría larga ${i + 1}`), series: Array.from({ length: 4 }, (_, s) => ({ name: `Serie ${s + 1}`, values: Array.from({ length: 12 }, (_, i) => ((i * 7 + s * 5) % 23) + 1) })) },
+};
+const out = process.argv[2];
+for (const [name, spec] of Object.entries(samples)) {
+  check(`muestra ${name}: datos válidos`, msg(spec), null);
+  const png = await chartPng(spec);
+  check(`muestra ${name}: es un PNG de 1200x640`, [png.subarray(1, 4).toString(), png.readUInt32BE(16), png.readUInt32BE(20)], ["PNG", 1200, 640]);
+  const { default: sharp } = await import("sharp");
+  const { data } = await sharp(png).raw().toBuffer({ resolveWithObject: true });
+  let dark = 0; for (let i = 0; i < data.length; i += 3) if (data[i] < 120 && data[i + 1] < 120) dark++;
+  check(`muestra ${name}: tiene contenido dibujado`, dark > 2000, true);
+  if (out) { fs.mkdirSync(out, { recursive: true }); fs.writeFileSync(path.join(out, `${name}.png`), png); }
+}
+console.log(failures ? `\n${failures} FALLA(S)` : "\nTODO OK");
+process.exit(failures ? 1 : 0);
