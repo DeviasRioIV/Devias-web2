@@ -4,7 +4,8 @@ import { DEFAULT_BRAND_COLOR } from "../clients";
 import { periodLabel } from "./dates";
 import { groupBySection } from "./group";
 import { loadPeriodItems, loadSelectedIds, type Report } from "./reports";
-import { buildSnapshot, type ReportSnapshot } from "./snapshot";
+import { loadCharts, specFromRow } from "./charts/charts";
+import { buildSnapshot, type ReportSnapshot, type SnapshotChart } from "./snapshot";
 
 export async function loadReportSnapshot(
   supabase: SupabaseClient,
@@ -18,10 +19,16 @@ export async function loadReportSnapshot(
     .eq("id", report.client_id)
     .maybeSingle<{ id: string; name: string; brand_color: string | null; logo_path: string | null }>();
   if (!client) return null;
-  const [{ items }, selected] = await Promise.all([
+  const [{ items }, selected, chartRows] = await Promise.all([
     loadPeriodItems(supabase, report.client_id, report.period_start, report.period_end),
     loadSelectedIds(supabase, report.id),
+    loadCharts(supabase, report.id),
   ]);
+  const charts: SnapshotChart[] = [];
+  for (const row of chartRows) {
+    const spec = specFromRow(row);
+    if (spec) charts.push({ id: row.id, type: spec.type, title: spec.title, note: spec.note, labels: spec.labels, series: spec.series, anchor: row.anchor, sort: row.sort });
+  }
   const groups = groupBySection(items.filter((i) => selected.has(i.id)));
   const snapshot = buildSnapshot({
     title: report.title,
@@ -33,6 +40,7 @@ export async function loadReportSnapshot(
     closing: report.closing,
     client: { id: client.id, name: client.name, brandColor: client.brand_color ?? DEFAULT_BRAND_COLOR },
     groups,
+    charts,
   });
   return { report, snapshot, logoPath: client.logo_path };
 }

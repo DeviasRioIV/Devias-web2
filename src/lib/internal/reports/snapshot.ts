@@ -4,7 +4,19 @@
 //
 // Standalone on purpose (no imports): see scripts/test-reports.mjs.
 
-export type SnapshotItem = { title: string; body: string; date: string };
+/** `id` lets a chart say "right after this item"; snapshots from before charts have no ids. */
+export type SnapshotItem = { id?: string; title: string; body: string; date: string };
+/** A chart as sent: plain data (enough to draw it again) plus where it sat. Absent in old snapshots. */
+export type SnapshotChart = {
+  id: string;
+  type: "bar" | "line" | "pie";
+  title: string;
+  note: string;
+  labels: string[];
+  series: { name: string; values: number[] }[];
+  anchor: string;
+  sort: number;
+};
 export type SnapshotSection = { name: string | null; label: string; items: SnapshotItem[] };
 
 export type ReportSnapshot = {
@@ -18,10 +30,11 @@ export type ReportSnapshot = {
   closing: string;
   client: { id: string; name: string; brandColor: string | null };
   sections: SnapshotSection[];
+  charts?: SnapshotChart[];
   itemCount: number;
 };
 
-type GroupLike = { name: string | null; label: string; items: { title: string; body: string; item_date: string }[] };
+type GroupLike = { name: string | null; label: string; items: { id?: string; title: string; body: string; item_date: string }[] };
 
 export function buildSnapshot(input: {
   title: string;
@@ -33,11 +46,12 @@ export function buildSnapshot(input: {
   closing: string;
   client: { id: string; name: string; brandColor: string | null };
   groups: GroupLike[];
+  charts?: SnapshotChart[];
 }): ReportSnapshot {
   const sections = input.groups.map((g) => ({
     name: g.name,
     label: g.label,
-    items: g.items.map((i) => ({ title: i.title, body: i.body, date: i.item_date })),
+    items: g.items.map((i) => ({ id: i.id, title: i.title, body: i.body, date: i.item_date })),
   }));
   return {
     version: 1,
@@ -50,6 +64,7 @@ export function buildSnapshot(input: {
     closing: input.closing,
     client: input.client,
     sections,
+    ...(input.charts && input.charts.length > 0 ? { charts: input.charts } : {}),
     itemCount: sections.reduce((n, s) => n + s.items.length, 0),
   };
 }

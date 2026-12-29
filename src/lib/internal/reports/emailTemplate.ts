@@ -11,10 +11,16 @@
 // The client's logo lives in a private bucket, so in the real email it travels as an
 // inline attachment (`cid:`); in the history page it is a signed URL.
 //
-// Standalone on purpose (no imports beyond a type): see scripts/test-reports.mjs.
-import type { ReportSnapshot } from "./snapshot";
+// Charts sit in the same places as in the sheet (charts/layout.ts decides, for both). Each one
+// is a PNG: an inline attachment (`cid:`) in the real mail, a data: URL in the preview.
+//
+// Standalone on purpose (no imports beyond types and layout.ts): see scripts/test-reports.mjs.
+import { placeCharts } from "./charts/layout.ts";
+import type { ReportSnapshot, SnapshotChart } from "./snapshot";
 
 export type LogoRef = { kind: "cid"; cid: string } | { kind: "url"; url: string } | null;
+/** How a chart's picture reaches the mail. A chart with no entry is left out. */
+export type ChartRef = { kind: "cid"; cid: string } | { kind: "data"; url: string };
 
 export type ReportEmailOptions = {
   /** Site origin, no trailing slash (for the Devias logo). */
@@ -22,6 +28,8 @@ export type ReportEmailOptions = {
   logo: LogoRef;
   /** A test goes to the sender only: banner + subject prefix. */
   test?: boolean;
+  /** Picture of each chart of the snapshot, by chart id. */
+  charts?: Map<string, ChartRef>;
 };
 
 const INK = "#10243b";
@@ -56,6 +64,9 @@ const shortDate = (day: string | undefined) => {
   return m && Number(m[2]) >= 1 && Number(m[2]) <= 12 ? `${Number(m[3])} ${MONTHS[Number(m[2]) - 1]} ${m[1]}` : "";
 };
 
+/** Only a PNG we drew ourselves may be a data: URL. */
+const safeDataUrl = (value: string) => (/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(value) ? value : "");
+
 /** Only http(s) URLs may become an <img src>. */
 const safeUrl = (value: string) => (/^https?:\/\//i.test(value) && URL.canParse(value) ? esc(value) : "");
 
@@ -72,9 +83,31 @@ export function renderReportEmail(s: ReportSnapshot, opts: ReportEmailOptions): 
     : `<span style="font-size:18px;line-height:24px;font-weight:700;color:${INK};">${esc(s.client.name)}</span>`;
 
   const rule = tint(accent);
+
+  const chartHtml = (chart: SnapshotChart) => {
+    const ref = opts.charts?.get(chart.id);
+    const src = !ref ? "" : ref.kind === "cid" ? `cid:${esc(ref.cid)}` : safeDataUrl(ref.url);
+    if (!src) return "";
+    return `
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td style="padding:24px 0 0;">
+              <div style="font-size:16px;line-height:24px;font-weight:600;color:${INK};">${esc(chart.title)}</div>
+              <img src="${src}" alt="${esc(chart.title)}" width="536" style="display:block;border:1px solid ${LINE};border-radius:6px;width:100%;max-width:536px;height:auto;margin-top:8px;">
+              ${chart.note ? `<div style="margin-top:6px;font-size:12px;line-height:18px;color:${MUTED};">${multiline(chart.note)}</div>` : ""}
+            </td></tr></table>`;
+  };
+  const chartsHtml = (list: SnapshotChart[] | undefined) => (list ?? []).map(chartHtml).join("");
+  const placement = placeCharts(
+    s.sections.map((sec) => ({ name: sec.name, itemIds: sec.items.map((i) => i.id ?? "") })),
+    s.charts ?? [],
+  );
+
   const sectionsHtml = s.sections
     .map(
-      (section) => `
+      (section) => `${
+        placement.beforeSection.get(section.name === null ? "section-other" : `section:${section.name}`)
+          ? `<tr><td>${chartsHtml(placement.beforeSection.get(section.name === null ? "section-other" : `section:${section.name}`))}</td></tr>`
+          : ""
+      }
           <tr><td style="padding:32px 0 0;">
             <div style="border-bottom:1px solid ${rule};padding-bottom:4px;">
               <span style="font-size:14px;line-height:20px;font-weight:700;letter-spacing:.025em;text-transform:uppercase;color:${accent};">${esc(section.label)}</span>
@@ -91,6 +124,7 @@ export function renderReportEmail(s: ReportSnapshot, opts: ReportEmailOptions): 
                 ${date ? `<td align="right" valign="bottom" style="padding-left:12px;white-space:nowrap;font-size:12px;line-height:20px;color:${MUTED};">${esc(date)}</td>` : ""}
               </tr></table>
               ${item.body ? `<div style="margin-top:4px;font-size:16px;line-height:24px;color:${INK};">${multiline(item.body)}</div>` : ""}
+              ${item.id ? chartsHtml(placement.afterItem.get(item.id)) : ""}
             </td></tr></table>`;
               })
               .join("")}
@@ -137,7 +171,9 @@ export function renderReportEmail(s: ReportSnapshot, opts: ReportEmailOptions): 
           <p style="margin:0;font-size:16px;line-height:24px;color:${MUTED};">${esc(s.periodLabel)}</p>
           ${s.greeting ? `<p style="margin:24px 0 0;font-size:16px;line-height:24px;color:${INK};">${esc(s.greeting)}</p>` : ""}
           ${s.intro ? `<p style="margin:12px 0 0;font-size:16px;line-height:24px;color:${INK};">${multiline(s.intro)}</p>` : ""}
-          <table role="presentation" width="100%" cellpadding="0" cellspacing="0">${sectionsHtml}
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+            ${placement.start.length > 0 ? `<tr><td>${chartsHtml(placement.start)}</td></tr>` : ""}${sectionsHtml}
+            ${placement.end.length > 0 ? `<tr><td>${chartsHtml(placement.end)}</td></tr>` : ""}
           </table>
           ${s.closing ? `<p style="margin:32px 0 0;font-size:16px;line-height:24px;color:${INK};">${multiline(s.closing)}</p>` : ""}
         </td></tr>
@@ -148,6 +184,18 @@ export function renderReportEmail(s: ReportSnapshot, opts: ReportEmailOptions): 
 </body>
 </html>`;
 
+  // Plain-text version: a chart becomes its title and its numbers, in the same place.
+  const fmt = (n: number) => String(n).replace(".", ",");
+  const chartText = (chart: SnapshotChart): string[] => {
+    const multi = chart.series.length > 1;
+    return [
+      `[Gráfico] ${chart.title}`,
+      ...chart.labels.map((label, i) => `- ${label}: ${chart.series.map((x) => `${multi ? `${x.name} ` : ""}${fmt(x.values[i])}`).join(" · ")}`),
+      ...(chart.note ? [chart.note] : []),
+    ];
+  };
+  const chartsText = (list: SnapshotChart[] | undefined) => (list ?? []).flatMap((c) => ["", ...chartText(c)]);
+
   const text = [
     opts.test ? "*** PRUEBA: no se registró como enviado ***\n" : "",
     s.title.toUpperCase(),
@@ -155,11 +203,14 @@ export function renderReportEmail(s: ReportSnapshot, opts: ReportEmailOptions): 
     "",
     s.greeting,
     s.intro,
+    ...chartsText(placement.start),
     ...s.sections.flatMap((section) => [
+      ...chartsText(placement.beforeSection.get(section.name === null ? "section-other" : `section:${section.name}`)),
       "",
       section.label.toUpperCase(),
-      ...section.items.flatMap((item) => [`${item.title}:`, item.body]),
+      ...section.items.flatMap((item) => [`${item.title}:`, item.body, ...(item.id ? chartsText(placement.afterItem.get(item.id)) : [])]),
     ]),
+    ...chartsText(placement.end),
     "",
     s.closing,
     "",
