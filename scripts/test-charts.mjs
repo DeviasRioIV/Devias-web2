@@ -5,6 +5,7 @@ import path from "node:path";
 import { CHART_LIMITS, chartSpecSchema } from "../src/lib/internal/reports/charts/spec.ts";
 import { chartPng } from "../src/lib/internal/reports/charts/png.ts";
 import { parseChartForm, parseNumber, valuesFromSpec } from "../src/lib/internal/reports/charts/chartForm.ts";
+import { isValidAnchor, parseLayout, placeCharts } from "../src/lib/internal/reports/charts/layout.ts";
 import { niceScale } from "../src/lib/internal/reports/charts/svg.ts";
 
 let failures = 0;
@@ -54,6 +55,25 @@ check("formulario: sin datos", err(parseChartForm(fd([["type", "bar"], ["title",
 check("formulario: tipo inválido", err(parseChartForm(fd([["type", "donut"], ["title", "T"]]))), "Elegí el tipo de gráfico.");
 check("formulario: demasiados datos", err(parseChartForm(fd([["type", "bar"], ["title", "T"], ["series_name", ""], ...Array.from({ length: 13 }, (_, i) => [["label", `l${i}`], ["values_0", "1"]]).flat()]))), `Máximo ${CHART_LIMITS.maxPoints} datos por gráfico.`);
 check("formulario: ida y vuelta de los decimales", valuesFromSpec(good.spec).series[0].values, ["3,5", "4"]);
+
+// ---- where the charts sit
+const I = (n) => `00000000-0000-4000-8000-00000000000${n}`;
+const secs = [{ name: "Área A", itemIds: [I(1), I(2)] }, { name: null, itemIds: [I(3)] }];
+const ch = (id, anchor, sort = 0) => ({ id, anchor, sort });
+const ids = (l) => l.map((c) => c.id);
+const pl = placeCharts(secs, [ch("a", "start"), ch("b", "section:Área A"), ch("c", `item:${I(2)}`, 2), ch("d", `item:${I(2)}`, 1), ch("e", "section-other"), ch("f", "end"), ch("g", `item:${I(9)}`), ch("h", "section:Borrada"), ch("i", "basura")]);
+check("lugar: al inicio", ids(pl.start), ["a"]);
+check("lugar: antes de una sección", [ids(pl.beforeSection.get("section:Área A")), ids(pl.beforeSection.get("section-other"))], [["b"], ["e"]]);
+check("lugar: después de una novedad, en el orden de «sort»", ids(pl.afterItem.get(I(2))), ["d", "c"]);
+check("lugar: al final, y lo que perdió su lugar (novedad/sección que ya no están, ancla rara) también", ids(pl.end), ["f", "g", "h", "i"]);
+check("ancla válida: start/end/sección/novedad", [isValidAnchor("start"), isValidAnchor("end"), isValidAnchor("section:X"), isValidAnchor("section-other"), isValidAnchor(`item:${I(1)}`)], [true, true, true, true, true]);
+check("ancla inválida", [isValidAnchor("item:123"), isValidAnchor("section:"), isValidAnchor("x"), isValidAnchor("")], [false, false, false, false]);
+const known = new Set(["a", "b"]);
+check("layout: válido", parseLayout(JSON.stringify([{ anchor: "start", ids: ["a"] }, { anchor: "end", ids: ["b"] }]), known).ok, true);
+check("layout: un gráfico repetido", parseLayout(JSON.stringify([{ anchor: "start", ids: ["a"] }, { anchor: "end", ids: ["a"] }]), known).ok, false);
+check("layout: un gráfico que no es del reporte", parseLayout(JSON.stringify([{ anchor: "start", ids: ["zzz"] }]), known).ok, false);
+check("layout: ancla inválida", parseLayout(JSON.stringify([{ anchor: "item:1", ids: ["a"] }]), known).ok, false);
+check("layout: no es JSON", parseLayout("{", known).ok, false);
 
 const samples = {
   bar: { type: "bar", title: "Tickets resueltos por mes", note: "", labels: ["Ago", "Sep", "Oct", "Nov", "Dic"], series: [{ name: "", values: [18, 25, 31, 22, 40] }] },

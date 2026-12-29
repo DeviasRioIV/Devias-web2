@@ -89,6 +89,7 @@ html {
   html { color-scheme: light !important; }
   .report-paper { border: 0 !important; box-shadow: none !important; border-radius: 0 !important; padding: 0 !important; max-width: none !important; }
   .report-paper .paper-item { break-inside: avoid; }
+  .report-paper .paper-chart { break-inside: avoid; }
   .report-paper .paper-section-title { break-after: avoid; }
 }
 
@@ -101,3 +102,9 @@ html {
     background: var(--card);
   }
 }
+
+/* Charts inside the report sheet. The tools row (drag handle, arrows) is for the editor only. */
+.report-paper .paper-chart-tools { display: flex; align-items: center; justify-content: space-between; gap: .5rem; margin-bottom: .25rem; opacity: .55; transition: opacity .15s; }
+.report-paper .paper-chart:hover .paper-chart-tools,
+.report-paper .paper-chart:focus-within .paper-chart-tools { opacity: 1; }
+.report-paper .chart-drop-line { position: absolute; left: 1rem; right: 1rem; height: 4px; margin-top: -2px; border-radius: 2px; background: var(--paper-accent); pointer-events: none; }
