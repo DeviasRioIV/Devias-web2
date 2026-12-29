@@ -1,0 +1,24 @@
+---
+// A stored chart as a PNG (what the report sheet, the thumbnails and the email show).
+import { uuidSchema } from "../../../../../../../lib/internal/clients";
+import { chartPng } from "../../../../../../../lib/internal/reports/charts/png";
+import { specFromRow, type ChartRow } from "../../../../../../../lib/internal/reports/charts/charts";
+
+export const prerender = false;
+
+const supabase = Astro.locals.supabase;
+const reportId = uuidSchema.safeParse(Astro.params.id);
+const chartId = uuidSchema.safeParse(Astro.params.chartId);
+if (!reportId.success || !chartId.success) return new Response("Not found", { status: 404 });
+
+const { data: row } = await supabase
+  .from("report_charts")
+  .select("*")
+  .eq("id", chartId.data)
+  .eq("report_id", reportId.data)
+  .maybeSingle<ChartRow>();
+const spec = row ? specFromRow(row) : null;
+if (!spec) return new Response("Not found", { status: 404 });
+
+return new Response(await chartPng(spec), { headers: { "Content-Type": "image/png" } });
+---

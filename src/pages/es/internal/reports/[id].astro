@@ -5,7 +5,7 @@
 //   3. the report itself (a sheet), editable in place.
 // A report is just a client + a period; the items are managed in "Novedades" (and can
 // also be added / imported from here).
-import { ArrowLeft, CircleCheck, Eye, Lock, Mail, Pencil, Printer, Save, Send, Trash2, TriangleAlert, EyeOff, ChevronDown } from "@lucide/astro";
+import { ArrowLeft, CircleCheck, Eye, Lock, Mail, Pencil, Printer, Save, Send, Trash2, TriangleAlert, EyeOff, ChevronDown, ChartColumn, Plus } from "@lucide/astro";
 import AddItemForm from "../../../../components/Internal/AddItemForm.astro";
 import ImportPanel from "../../../../components/Internal/ImportPanel.astro";
 import KeepScroll from "../../../../components/Internal/KeepScroll.astro";
@@ -20,6 +20,8 @@ import { signedLogoUrls } from "../../../../lib/internal/clientLogo";
 import { flashToasts } from "../../../../lib/internal/flash";
 import { PRESETS, periodLabel, presetRange, shortDay, todayAR } from "../../../../lib/internal/reports/dates";
 import { groupBySection } from "../../../../lib/internal/reports/group";
+import { loadCharts } from "../../../../lib/internal/reports/charts/charts";
+import { CHART_LIMITS, CHART_TYPES } from "../../../../lib/internal/reports/charts/spec";
 import {
   ITEM_ERROR_MESSAGES,
   ITEM_OK_MESSAGES,
@@ -185,10 +187,11 @@ type Delivery = {
 };
 type Contact = { id: string; name: string; email: string | null; role: string | null; receives_reports: boolean };
 
-const [{ items, failed: loadFailed }, selected, outside, sections, logos, { data: contacts }, { data: deliveries }, { data: overview }] = await Promise.all([
+const [{ items, failed: loadFailed }, selected, outside, charts, sections, logos, { data: contacts }, { data: deliveries }, { data: overview }] = await Promise.all([
   loadPeriodItems(supabase, report.client_id, period.start, period.end),
   loadSelectedIds(supabase, id),
   countOutsidePeriod(supabase, id, period.start, period.end),
+  loadCharts(supabase, id),
   sectionNames(supabase, report.client_id),
   signedLogoUrls(supabase, [client.logo_path]),
   supabase
@@ -227,6 +230,9 @@ const okMessages: Record<string, string> = {
   item_excluded: "Ítem quitado del reporte. Podés volver a incluirlo en «Novedades de este período».",
   section_renamed: "Sección renombrada.",
   items_updated: "Selección guardada.",
+  chart_added: "Gráfico agregado al reporte.",
+  chart_saved: "Gráfico guardado.",
+  chart_deleted: "Gráfico eliminado.",
   sent: "Reporte enviado. Quedó registrado en «Envíos».",
   test_sent: "Te mandamos una prueba a tu email. No se registró como enviado.",
   marked_sent: "Marcado como comunicado al cliente.",
@@ -234,6 +240,7 @@ const okMessages: Record<string, string> = {
 };
 const errorMessages: Record<string, string> = {
   ...ITEM_ERROR_MESSAGES,
+  chart_not_found: "No encontramos ese gráfico.",
   section_invalid: "El nombre de la sección no puede estar vacío.",
   forbidden: "Solo un super admin puede eliminar reportes.",
   has_deliveries: "Este reporte ya se envió al cliente, así que se conserva. No se puede eliminar.",
@@ -382,6 +389,42 @@ const addDefaults = addValues ?? { client_id: client.id, section: "", title: "",
       </details>
       {items.length > 0 && <footer class="flex justify-end"><button type="submit" class="btn"><Save /> Guardar selección</button></footer>}
     </form>
+
+    <!-- 2b. Charts -->
+    <section class="card print:hidden" id="charts">
+      <header class="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 class="flex items-center gap-2"><ChartColumn class="size-5" /> Gráficos</h2>
+          <p>
+            {charts.length === 0
+              ? "Barras, líneas o torta con los colores de Devias, para mostrar números en el reporte."
+              : `${charts.length} de ${CHART_LIMITS.maxPerReport} gráficos en este reporte.`}
+          </p>
+        </div>
+        {charts.length < CHART_LIMITS.maxPerReport ? (
+          <a href={`${here}/charts/new`} class="btn" data-variant="outline" data-size="sm"><Plus /> Agregar gráfico</a>
+        ) : (
+          <button type="button" class="btn" data-variant="outline" data-size="sm" disabled title={`Un reporte admite hasta ${CHART_LIMITS.maxPerReport} gráficos`}><Plus /> Agregar gráfico</button>
+        )}
+      </header>
+      {charts.length > 0 && (
+        <section>
+          <ul class="grid gap-3 sm:grid-cols-2">
+            {charts.map((c) => (
+              <li class="hover:bg-accent/40 overflow-hidden rounded-lg border">
+                <a href={`${here}/charts/${c.id}`} class="block" title="Editar este gráfico">
+                  <img src={`${here}/charts/${c.id}/image?v=${encodeURIComponent(c.updated_at)}`} alt={c.title} loading="lazy" class="aspect-[1200/640] w-full border-b bg-white object-contain" />
+                  <span class="block p-3">
+                    <span class="block font-medium">{c.title}</span>
+                    <span class="text-muted-foreground block text-xs">{CHART_TYPES.find((t) => t.value === c.type)?.label} · {c.data.labels.length} {c.data.labels.length === 1 ? "dato" : "datos"}</span>
+                  </span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </section>
 
     <AddItemForm clientId={client.id} values={addDefaults} open={Boolean(addValues)} />
     <ImportPanel preview={preview} clientId={client.id} defaultDate={defaultItemDate} cancelHref={here} />
