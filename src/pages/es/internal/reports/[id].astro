@@ -503,6 +503,7 @@ const addDefaults = addValues ?? { client_id: client.id, section: "", title: "",
         <button type="button" class="btn" data-variant="outline" data-size="sm" data-image-pick disabled={images.length >= IMAGE_LIMITS.maxPerReport} title={images.length >= IMAGE_LIMITS.maxPerReport ? `Un reporte admite hasta ${IMAGE_LIMITS.maxPerReport} imágenes` : undefined}><Upload /> Elegir imagen</button>
       </header>
       <input type="file" id="image-file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden />
+      <section class="grid gap-3">
       {images.length < IMAGE_LIMITS.maxPerReport && (
         <div id="image-drop" class="text-muted-foreground flex min-h-20 items-center justify-center rounded-lg border border-dashed p-4 text-center text-sm" tabindex="0">
           <span data-image-hint>Arrastrá imágenes acá, o pegalas con Ctrl+V (por ejemplo una captura de pantalla).</span>
@@ -533,6 +534,7 @@ const addDefaults = addValues ?? { client_id: client.id, section: "", title: "",
           ))}
         </ul>
       )}
+      </section>
     </section>
 
     <AddItemForm clientId={client.id} values={addDefaults} open={Boolean(addValues)} />
