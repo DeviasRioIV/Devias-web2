@@ -17,6 +17,22 @@ export type SnapshotChart = {
   anchor: string;
   sort: number;
 };
+/**
+ * A picture as sent. `path` is the file in the bucket `report-images`: for a real send it is a
+ * private COPY made at send time (`<report>/sent/...`), so deleting or replacing the picture in
+ * the editor never changes what a past send looked like. Absent in old snapshots.
+ */
+export type SnapshotImage = {
+  id: string;
+  path: string;
+  caption: string;
+  alt: string;
+  width: number;
+  height: number;
+  bytes: number;
+  anchor: string;
+  sort: number;
+};
 export type SnapshotSection = { name: string | null; label: string; items: SnapshotItem[] };
 
 export type ReportSnapshot = {
@@ -31,6 +47,7 @@ export type ReportSnapshot = {
   client: { id: string; name: string; brandColor: string | null };
   sections: SnapshotSection[];
   charts?: SnapshotChart[];
+  images?: SnapshotImage[];
   itemCount: number;
 };
 
@@ -47,6 +64,7 @@ export function buildSnapshot(input: {
   client: { id: string; name: string; brandColor: string | null };
   groups: GroupLike[];
   charts?: SnapshotChart[];
+  images?: SnapshotImage[];
 }): ReportSnapshot {
   const sections = input.groups.map((g) => ({
     name: g.name,
@@ -65,6 +83,7 @@ export function buildSnapshot(input: {
     client: input.client,
     sections,
     ...(input.charts && input.charts.length > 0 ? { charts: input.charts } : {}),
+    ...(input.images && input.images.length > 0 ? { images: input.images } : {}),
     itemCount: sections.reduce((n, s) => n + s.items.length, 0),
   };
 }
