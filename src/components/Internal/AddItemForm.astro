@@ -50,6 +50,10 @@ const Tag = modal ? "dialog" : "details";
         <input id="add-section" class="input" name="section" list="section-names" maxlength="120" placeholder="Por ejemplo: Área Prestaciones" value={values.section ?? ""} />
       </div>
       <div class="field">
+        <label for="add-subsection" class="label">Subárea (opcional)</label>
+        <input id="add-subsection" class="input" name="subsection" list="subsection-names" maxlength="120" placeholder="Por ejemplo: Aplicación Móvil" value={values.subsection ?? ""} />
+      </div>
+      <div class="field">
         <label for="add-date" class="label">Fecha</label>
         <input id="add-date" class="input" type="date" name="item_date" required value={values.item_date ?? ""} />
       </div>

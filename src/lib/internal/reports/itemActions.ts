@@ -83,7 +83,7 @@ export async function handleItemIntent(o: Options): Promise<ItemActionResult> {
 
   switch (intent) {
     case "add_item": {
-      const values = Object.fromEntries(["client_id", "section", "title", "body", "item_date"].map((k) => [k, String(form.get(k) ?? "")]));
+      const values = Object.fromEntries(["client_id", "section", "subsection", "title", "body", "item_date"].map((k) => [k, String(form.get(k) ?? "")]));
       if (!chosenClient) return { kind: "render", addValues: values, formError: "Elegí un cliente." };
       const parsed = parseItemForm(form);
       if (!parsed.success) return { kind: "render", addValues: values, formError: firstIssue(parsed.error) };
@@ -200,7 +200,7 @@ export async function handleItemIntent(o: Options): Promise<ItemActionResult> {
         kind: "render",
         preview: {
           ...base,
-          rows: result.items.map((i) => ({ section: i.section ?? "", title: i.title, body: i.body, include: true, date: i.date ?? "" })),
+          rows: result.items.map((i) => ({ section: i.section ?? "", subsection: "", title: i.title, body: i.body, include: true, date: i.date ?? "" })),
           ignored: result.ignored,
         },
       };

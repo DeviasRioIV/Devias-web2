@@ -1,0 +1,49 @@
+---
+// One place of the report sheet where charts / images can sit: between blocks, never inside
+// one (see lib/internal/reports/charts/layout.ts). Empty it is just a drop target for the
+// drag script of the editor ([data-slot], [data-chart-id]).
+import { ArrowDown, ArrowUp, GripVertical, Pencil } from "@lucide/astro";
+
+interface Props {
+  anchor: string;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  blocks: any[];
+  /** Base path of the report: /internal/reports/<id> */
+  here: string;
+}
+const { anchor, blocks, here } = Astro.props;
+const stamp = (c: { updated_at: string }) => `?v=${encodeURIComponent(c.updated_at)}`;
+---
+
+<div class="chart-slot" data-slot={anchor}>
+  {
+    blocks.map((c) => (
+      <figure class="paper-chart mt-6" data-chart-id={c.id} data-block-kind={c.kind}>
+        <div class="paper-chart-tools print:hidden">
+          <span class="paper-muted inline-flex cursor-grab items-center gap-1 text-xs" data-chart-handle title="Arrastrá para moverlo"><GripVertical class="size-4" /> Mover</span>
+          <span class="flex items-center gap-1">
+            <button type="button" class="btn" data-variant="ghost" data-size="icon" data-chart-move="up" aria-label="Subir este bloque"><ArrowUp /></button>
+            <button type="button" class="btn" data-variant="ghost" data-size="icon" data-chart-move="down" aria-label="Bajar este bloque"><ArrowDown /></button>
+            {c.kind === "chart" ? (
+              <a href={`${here}/charts/${c.id}`} class="paper-muted inline-flex items-center gap-1 px-1 text-xs"><Pencil class="size-3" /> Editar</a>
+            ) : (
+              <a href="#images" class="paper-muted inline-flex items-center gap-1 px-1 text-xs"><Pencil class="size-3" /> Epígrafe</a>
+            )}
+          </span>
+        </div>
+        {c.kind === "chart" ? (
+          <>
+            <figcaption class="font-semibold">{c.title}</figcaption>
+            <img src={`${here}/charts/${c.id}/image${stamp(c)}`} alt={c.title} width="1200" height="640" loading="lazy" draggable="false" class="mt-2 h-auto w-full rounded border bg-white" />
+            {c.note && <p class="paper-muted mt-1 text-xs">{c.note}</p>}
+          </>
+        ) : (
+          <>
+            <img src={`${here}/images/${c.id}/file${stamp(c)}`} alt={c.alt || c.caption || "Imagen"} width={c.width} height={c.height} loading="lazy" draggable="false" class="h-auto max-w-full rounded border bg-white" />
+            {c.caption && <figcaption class="paper-muted mt-1 text-xs">{c.caption}</figcaption>}
+          </>
+        )}
+      </figure>
+    ))
+  }
+</div>
