@@ -95,7 +95,8 @@ const Tag = modal ? "dialog" : "details";
                 <div class="grid min-w-0 grow gap-2">
                   <div class="grid gap-2 sm:grid-cols-2">
                     <input class="input" name="p_section" list="section-names" maxlength="120" value={row.section} placeholder="Sección" aria-label="Sección" />
-                    <input class="input font-medium" name="p_title" maxlength="200" value={row.title} placeholder="Título" aria-label="Título" />
+                    <input class="input" name="p_subsection" list="subsection-names" maxlength="120" value={row.subsection ?? ""} placeholder="Subárea (opcional, a mano)" aria-label="Subárea" />
+                    <input class="input font-medium sm:col-span-2" name="p_title" maxlength="200" value={row.title} placeholder="Título" aria-label="Título" />
                   </div>
                   <textarea class="textarea" name="p_body" rows="2" maxlength="4000" aria-label="Texto">{row.body}</textarea>
                   <div class="flex flex-wrap items-center gap-2">

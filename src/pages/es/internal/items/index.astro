@@ -27,6 +27,7 @@ import {
   parseItemFilters,
   searchItems,
   sectionNames,
+  subsectionNames,
   sourceLabel,
   type Visibility,
 } from "../../../../lib/internal/reports/reports";
@@ -64,10 +65,11 @@ if (Astro.request.method === "POST") {
   addValues = result.addValues;
 }
 
-const [{ items, total, failed }, { data: clients }, sections] = await Promise.all([
+const [{ items, total, failed }, { data: clients }, sections, subsections] = await Promise.all([
   searchItems(supabase, filters),
   supabase.from("clients").select("id, name, archived_at").order("name"),
   sectionNames(supabase, filters.client),
+  subsectionNames(supabase, filters.client),
 ]);
 const activeClients = (clients ?? []).filter((c) => !c.archived_at);
 
@@ -92,7 +94,7 @@ const pageHref = (page: number) => {
 const reportHref = filters.client
   ? `/internal/reports/new?client=${filters.client}${filters.from ? `&from=${filters.from}` : ""}${filters.to ? `&to=${filters.to}` : ""}`
   : null;
-const defaultAddValues = { client_id: filters.client ?? "", section: "", title: "", body: "", item_date: today };
+const defaultAddValues = { client_id: filters.client ?? "", section: "", subsection: "", title: "", body: "", item_date: today };
 const visibilityMeta: Record<Visibility, { label: string; variant: string; className: string }> = {
   included: { label: "En reportes", variant: "secondary", className: "" },
   pending: { label: "Pendiente", variant: "outline", className: "border-amber-500/60 text-amber-600 dark:text-amber-400" },
@@ -131,6 +133,7 @@ const visibilityMeta: Record<Visibility, { label: string; variant: string; class
     )}
 
     <datalist id="section-names">{sections.map((s) => <option value={s} />)}</datalist>
+    <datalist id="subsection-names">{subsections.map((s) => <option value={s} />)}</datalist>
 
     <AddItemForm modal clients={activeClients} values={addValues ?? defaultAddValues} open={Boolean(addValues)} />
     <ImportPanel modal preview={preview} clients={activeClients} defaultDate={today} cancelHref={`${BASE}${Astro.url.search}`} />
@@ -166,6 +169,15 @@ const visibilityMeta: Record<Visibility, { label: string; variant: string; class
               {sections.map((s) => <option value={s} selected={filters.section === s}>{s}</option>)}
             </select>
           </div>
+          {subsections.length > 0 && (
+            <div class="field">
+              <label for="f-subsection" class="label">Subárea</label>
+              <select id="f-subsection" name="subsection" class="select w-full">
+                <option value="">Todas</option>
+                {subsections.map((s) => <option value={s} selected={filters.subsection === s}>{s}</option>)}
+              </select>
+            </div>
+          )}
           <div class="field">
             <label for="f-source" class="label">Origen</label>
             <select id="f-source" name="source" class="select w-full">
@@ -225,7 +237,7 @@ const visibilityMeta: Record<Visibility, { label: string; variant: string; class
                       </div>
                       <p class="text-muted-foreground text-xs">
                         <a href={`/internal/items?client=${item.client_id}`} class="hover:underline">{item.clients?.name ?? "—"}</a>
-                        {" · "}{item.section ?? "Sin sección"}{" · "}{shortDay(item.item_date)}
+                        {" · "}{item.section ?? "Sin sección"}{item.subsection ? ` › ${item.subsection}` : ""}{" · "}{shortDay(item.item_date)}
                       </p>
                       {item.body && <p class="text-muted-foreground mt-1 line-clamp-2 text-sm whitespace-pre-line">{item.body}</p>}
 
@@ -233,11 +245,12 @@ const visibilityMeta: Record<Visibility, { label: string; variant: string; class
                         <summary class="text-muted-foreground cursor-pointer text-xs">Editar</summary>
                         <form method="post" class="bg-muted/40 mt-2 flex flex-col gap-3 rounded-lg border p-3">
                           <input type="hidden" name="item_id" value={item.id} />
-                          <div class="grid gap-3 sm:grid-cols-3">
+                          <div class="grid gap-3 sm:grid-cols-2">
                             <select class="select w-full" name="client_id" aria-label="Cliente">
                               {(clients ?? []).map((c) => <option value={c.id} selected={c.id === item.client_id}>{c.name}</option>)}
                             </select>
                             <input class="input" name="section" list="section-names" maxlength="120" value={item.section ?? ""} placeholder="Sección" aria-label="Sección" />
+                            <input class="input" name="subsection" list="subsection-names" maxlength="120" value={item.subsection ?? ""} placeholder="Subárea (opcional)" aria-label="Subárea" />
                             <input class="input" type="date" name="item_date" required value={item.item_date} aria-label="Fecha" />
                           </div>
                           <input class="input font-medium" name="title" required maxlength="200" value={item.title} aria-label="Título" />

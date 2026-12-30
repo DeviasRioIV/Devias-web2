@@ -35,6 +35,7 @@ export type ReportItem = {
   client_id: string;
   item_date: string;
   section: string | null;
+  subsection: string | null;
   title: string;
   body: string;
   position: number;
@@ -104,17 +105,22 @@ export function parseReportForm(form: FormData) {
   return reportSchema.safeParse({ ...raw, title });
 }
 
-export const itemSchema = z.object({
-  section: text(120, "La sección").transform((v) => (v === "" ? null : v)),
-  title: text(200, "El título").min(1, "El título es obligatorio."),
-  body: text(4000, "La descripción"),
-  item_date: day("La fecha"),
-});
+export const itemSchema = z
+  .object({
+    section: text(120, "La sección").transform((v) => (v === "" ? null : v)),
+    subsection: text(120, "La subárea").transform((v) => (v === "" ? null : v)),
+    title: text(200, "El título").min(1, "El título es obligatorio."),
+    body: text(4000, "La descripción"),
+    item_date: day("La fecha"),
+  })
+  // A subsection lives inside a section (the database enforces it too).
+  .refine((v) => v.subsection === null || v.section !== null, { message: "La subárea necesita una sección: completá también «Área / sección».", path: ["subsection"] });
 export type ItemInput = z.infer<typeof itemSchema>;
 
 export function parseItemForm(form: FormData) {
   return itemSchema.safeParse({
     section: field(form, "section"),
+    subsection: field(form, "subsection"),
     title: field(form, "title"),
     body: field(form, "body"),
     item_date: field(form, "item_date"),
@@ -122,16 +128,18 @@ export function parseItemForm(form: FormData) {
 }
 
 /** What the "paste text" preview posts back: parallel lists + which rows are ticked. */
-export type PreviewRow = { section: string; title: string; body: string; include: boolean; date: string };
+export type PreviewRow = { section: string; subsection: string; title: string; body: string; include: boolean; date: string };
 
 export function previewRowsFromForm(form: FormData): PreviewRow[] {
   const sections = form.getAll("p_section").map(String);
+  const subsections = form.getAll("p_subsection").map(String);
   const titles = form.getAll("p_title").map(String);
   const bodies = form.getAll("p_body").map(String);
   const dates = form.getAll("p_date").map(String);
   const included = new Set(form.getAll("p_include").map(String));
   return titles.slice(0, MAX_IMPORT_ITEMS).map((title, i) => ({
     section: (sections[i] ?? "").replace(/\r\n/g, "\n"),
+    subsection: (subsections[i] ?? "").replace(/\r\n/g, "\n"),
     title: title.replace(/\r\n/g, "\n"),
     body: (bodies[i] ?? "").replace(/\r\n/g, "\n"),
     include: included.has(String(i)),
@@ -215,6 +223,14 @@ export async function sectionNames(supabase: SupabaseClient, clientId: string | 
   return [...new Set((data ?? []).map((r) => r.section as string))].sort((a, b) => a.localeCompare(b, "es"));
 }
 
+/** Subsection names already in use (of one client, or of all), for the autocomplete and filters. */
+export async function subsectionNames(supabase: SupabaseClient, clientId: string | null): Promise<string[]> {
+  let query = supabase.from("report_items").select("subsection").not("subsection", "is", null).limit(1000);
+  if (clientId) query = query.eq("client_id", clientId);
+  const { data } = await query;
+  return [...new Set((data ?? []).map((r) => r.subsection as string))].sort((a, b) => a.localeCompare(b, "es"));
+}
+
 // ---------------------------------------------------------------- items screen
 export const PAGE_SIZE = 50;
 export const NO_SECTION = "__none";
@@ -226,6 +242,7 @@ export type ItemFilters = {
   visibility: Visibility | null;
   source: ReportItemSource | null;
   section: string | null;
+  subsection: string | null;
   q: string;
   page: number;
 };
@@ -238,6 +255,7 @@ export function parseItemFilters(params: URLSearchParams): ItemFilters {
   const visibility = params.get("visibility");
   const source = params.get("source");
   const section = (params.get("section") ?? "").slice(0, 120);
+  const subsection = (params.get("subsection") ?? "").slice(0, 120);
   const page = Number.parseInt(params.get("page") ?? "1", 10);
   return {
     client: client.success ? client.data : null,
@@ -246,6 +264,7 @@ export function parseItemFilters(params: URLSearchParams): ItemFilters {
     visibility: VISIBILITIES.some((v) => v.value === visibility) ? (visibility as Visibility) : null,
     source: SOURCES.some((s) => s.value === source) ? (source as ReportItemSource) : null,
     section: section === "" ? null : section,
+    subsection: subsection === "" ? null : subsection,
     // These characters are meaningful inside a PostgREST filter: drop them rather than escape.
     q: (params.get("q") ?? "").replace(/[,()*\\%_]/g, " ").replace(/\s+/g, " ").trim().slice(0, 80),
     page: Number.isFinite(page) && page >= 1 ? Math.min(page, 500) : 1,
@@ -253,7 +272,7 @@ export function parseItemFilters(params: URLSearchParams): ItemFilters {
 }
 
 export const hasActiveFilters = (f: ItemFilters) =>
-  Boolean(f.client || f.from || f.to || f.visibility || f.source || f.section || f.q);
+  Boolean(f.client || f.from || f.to || f.visibility || f.source || f.section || f.subsection || f.q);
 
 export type ItemWithClient = ReportItem & { clients: { id: string; name: string } | null };
 
@@ -266,6 +285,7 @@ export async function searchItems(supabase: SupabaseClient, f: ItemFilters) {
   if (f.source) query = query.eq("source", f.source);
   if (f.section === NO_SECTION) query = query.is("section", null);
   else if (f.section) query = query.eq("section", f.section);
+  if (f.subsection) query = query.eq("subsection", f.subsection);
   if (f.q) query = query.or(`title.ilike.%${f.q}%,body.ilike.%${f.q}%`);
   const start = (f.page - 1) * PAGE_SIZE;
   const { data, count, error } = await query

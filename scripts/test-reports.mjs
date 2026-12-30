@@ -1,6 +1,9 @@
 // Checks for src/lib/internal/reports/{dates,parseText,group}.ts. No test runner
 // in this repo:   node scripts/test-reports.mjs      (exit code 1 if anything fails)
 import { addDays, defaultReportTitle, isValidDay, periodLabel, presetRange, todayAR } from "../src/lib/internal/reports/dates.ts";
+import { subsectionAnchor, placeCharts, isValidAnchor, renameAnchor, sectionAnchor } from "../src/lib/internal/reports/charts/layout.ts";
+import { renderReportEmail } from "../src/lib/internal/reports/emailTemplate.ts";
+import { buildSnapshot } from "../src/lib/internal/reports/snapshot.ts";
 import { groupBySection } from "../src/lib/internal/reports/group.ts";
 import { headingName, parseReportText, takeDate } from "../src/lib/internal/reports/parseText.ts";
 
@@ -171,5 +174,34 @@ check("secciones en el orden en que se cargaron; sin sección al final",
   groups.map((g) => `${g.label}:${g.items.map((i) => i.id).join("")}`), ["Alfa:ec", "Beta:ad", "Otras novedades:b"]);
 check("sin ítems", groupBySection([]), []);
 
+// ---- subsections: a second level inside a section
+const sit = (id, section, subsection, position) => ({ id, section, subsection, position, item_date: "2026-12-01", title: `T${id}`, body: `B${id}` });
+const sg = groupBySection([sit("a", "Fin", "Móvil", 1), sit("b", "Fin", null, 2), sit("c", "Fin", "Web", 3), sit("d", "Fin", "Móvil", 4), sit("e", "Otra", null, 5), sit("f", null, null, 6)]);
+check("subárea: primero las sin subárea, luego cada subárea (en orden de carga) con sus ítems", sg.map((g) => `${g.label}:${g.items.map((i) => i.id).join("")}`), ["Fin:bacd".replace("bacd", "bad" + "c"), "Otra:e", "Otras novedades:f"]);
+check("subárea: la sección sin subáreas queda igual", groupBySection([sit("a", "X", null, 2), sit("b", "X", "", 1)]).map((g) => g.items.map((i) => i.id).join("")), ["ba"]);
+const secs = [{ name: "Fin", itemIds: ["a"], subsections: ["Móvil"] }];
+const pl = placeCharts(secs, [{ id: "g1", anchor: subsectionAnchor("Fin", "Móvil"), sort: 0 }, { id: "g2", anchor: subsectionAnchor("Fin", "Borrada"), sort: 1 }]);
+check("gráfico antes de una subárea; si la subárea ya no existe, va al final", [pl.beforeSubsection.get(subsectionAnchor("Fin", "Móvil"))?.map((x) => x.id), pl.end.map((x) => x.id)], [["g1"], ["g2"]]);
+check("ancla de subárea: válida (con tildes y espacios) e inválida", [isValidAnchor(subsectionAnchor("Área Gestión", "Aplicación Móvil")), isValidAnchor("subsection:solo"), isValidAnchor("subsection:a:b:c")], [true, false, false]);
+const grp = (items) => [{ name: "Fin", label: "Fin", items }];
+const mkS = (items, extra = {}) => buildSnapshot({ title: "R", periodLabel: "p", periodStart: "2026-12-01", periodEnd: "2026-12-31", greeting: "", intro: "", closing: "", client: { id: "c", name: "ACME", brandColor: "#112233" }, groups: grp(items), ...extra });
+const snapSub = mkS([{ id: "1", title: "SIN", body: "", item_date: "2026-12-01" }, { id: "2", title: "UNO", body: "", item_date: "2026-12-01", subsection: "Móvil" }, { id: "3", title: "DOS", body: "", item_date: "2026-12-01", subsection: "Móvil" }, { id: "4", title: "TRES", body: "", item_date: "2026-12-01", subsection: "Web" }]);
+const sm = renderReportEmail(snapSub, { baseUrl: "https://x.test", logo: null });
+const cnt = (s, n) => s.split(n).length - 1;
+check("mail: cada subárea tiene su subtítulo una sola vez, antes de sus ítems", [cnt(sm.html, ">Móvil<"), cnt(sm.html, ">Web<"), sm.html.indexOf(">SIN<") < sm.html.indexOf(">Móvil<"), sm.html.indexOf(">Móvil<") < sm.html.indexOf(">UNO<"), sm.html.indexOf(">DOS<") < sm.html.indexOf(">Web<")], [1, 1, true, true, true]);
+check("mail (texto): la subárea aparece en su lugar", [sm.text.indexOf("Móvil") > sm.text.indexOf("SIN:"), sm.text.indexOf("Móvil") < sm.text.indexOf("UNO:")], [true, true]);
+check("snapshot: una novedad sin subárea no lleva el campo", "subsection" in snapSub.sections[0].items[0], false);
+const plainSnap = mkS([{ id: "1", title: "SIN", body: "x", item_date: "2026-12-01" }]);
+check("mail: un reporte sin subáreas no cambia", renderReportEmail(plainSnap, { baseUrl: "https://x.test", logo: null }).html.includes("font-size:15px;line-height:22px;font-weight:700"), false);
+const chartSnap = mkS(snapSub.sections[0].items.map((i) => ({ ...i, item_date: i.date })), { charts: [{ id: "g", type: "bar", title: "G-ANTES-MOVIL", note: "", labels: ["a"], series: [{ name: "", values: [1] }], anchor: subsectionAnchor("Fin", "Móvil"), sort: 0 }] });
+const cm = renderReportEmail(chartSnap, { baseUrl: "https://x.test", logo: null, charts: new Map([["g", { kind: "cid", cid: "c1" }]]) });
+check("mail: un gráfico «antes de la subárea» queda entre la última novedad sin subárea y el subtítulo", [cm.html.indexOf(">SIN<") < cm.html.indexOf("G-ANTES-MOVIL"), cm.html.indexOf("G-ANTES-MOVIL") < cm.html.indexOf(">Móvil<")], [true, true]);
+
+check("renombrar sección: mueve el ancla de la sección y las de sus subáreas, y deja las demás",
+  [renameAnchor("section:Fin", { section: { from: "Fin", to: "Finanzas" } }), renameAnchor(subsectionAnchor("Fin", "Móvil"), { section: { from: "Fin", to: "Finanzas" } }), renameAnchor(sectionAnchor("Otra"), { section: { from: "Fin", to: "Finanzas" } }), renameAnchor("end", { section: { from: "Fin", to: "Finanzas" } })],
+  ["section:Finanzas", subsectionAnchor("Finanzas", "Móvil"), "section:Otra", "end"]);
+check("renombrar subárea: solo la de esa sección",
+  [renameAnchor(subsectionAnchor("Fin", "Web"), { subsection: { section: "Fin", from: "Web", to: "Sitio" } }), renameAnchor(subsectionAnchor("Otra", "Web"), { subsection: { section: "Fin", from: "Web", to: "Sitio" } })],
+  [subsectionAnchor("Fin", "Sitio"), subsectionAnchor("Otra", "Web")]);
 console.log(failures === 0 ? "\nTODO OK" : `\n${failures} FALLA(S)`);
 process.exit(failures === 0 ? 0 : 1);

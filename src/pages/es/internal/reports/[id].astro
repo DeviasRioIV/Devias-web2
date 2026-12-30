@@ -6,6 +6,7 @@
 // A report is just a client + a period; the items are managed in "Novedades" (and can
 // also be added / imported from here).
 import { ArrowLeft, CircleCheck, Eye, Lock, Mail, Pencil, Printer, Save, Send, Trash2, TriangleAlert, EyeOff, ChevronDown, ChartColumn, Plus, GripVertical, ArrowUp, ArrowDown, Image as ImageIcon, Upload } from "@lucide/astro";
+import BlockSlot from "../../../../components/Internal/BlockSlot.astro";
 import AddItemForm from "../../../../components/Internal/AddItemForm.astro";
 import ImportPanel from "../../../../components/Internal/ImportPanel.astro";
 import KeepScroll from "../../../../components/Internal/KeepScroll.astro";
@@ -25,7 +26,7 @@ import { imagesWeight } from "../../../../lib/internal/reports/images/mailImages
 import { IMAGE_BUCKET, formatBytes, loadImages, removeImageFiles } from "../../../../lib/internal/reports/images/images";
 import { IMAGE_LIMITS } from "../../../../lib/internal/reports/images/limits";
 import { CHART_LIMITS, CHART_TYPES } from "../../../../lib/internal/reports/charts/spec";
-import { ANCHOR_END, ANCHOR_START, parseLayout, placeCharts, sectionAnchor } from "../../../../lib/internal/reports/charts/layout";
+import { ANCHOR_END, ANCHOR_START, parseLayout, placeCharts, renameAnchor, sectionAnchor, subsectionAnchor } from "../../../../lib/internal/reports/charts/layout";
 import {
   ITEM_ERROR_MESSAGES,
   ITEM_OK_MESSAGES,
@@ -39,6 +40,7 @@ import {
   parseReportForm,
   reportFormValues,
   sectionNames,
+  subsectionNames,
   type Report,
   type ReportFormValues,
 } from "../../../../lib/internal/reports/reports";
@@ -52,6 +54,16 @@ const parsedId = uuidSchema.safeParse(Astro.params.id);
 if (!parsedId.success) return Astro.redirect("/internal/reports?error=not_found");
 const id = parsedId.data;
 const here = `/internal/reports/${id}`;
+/** Charts and images of this report that sit before a heading that was just renamed follow it. */
+async function moveAnchors(reportId: string, change: Parameters<typeof renameAnchor>[1]) {
+  for (const table of ["report_charts", "report_images"] as const) {
+    const { data } = await supabase.from(table).select("id, anchor").eq("report_id", reportId);
+    for (const row of data ?? []) {
+      const anchor = renameAnchor(row.anchor as string, change);
+      if (anchor !== row.anchor) await supabase.from(table).update({ anchor }).eq("id", row.id).eq("report_id", reportId);
+    }
+  }
+}
 const back = (key: "ok" | "error", code: string) => Astro.redirect(`${here}?${key}=${code}`);
 
 const { data: report } = await supabase.from("reports").select("*").eq("id", id).maybeSingle<Report>();
@@ -91,6 +103,23 @@ if (Astro.request.method === "POST") {
       }
       return back("ok", "saved");
     }
+  } else if (intent === "rename_subsection") {
+    const section = String(form.get("old_section") ?? "");
+    const from = String(form.get("old_subsection") ?? "");
+    const to = String(form.get("new_subsection") ?? "").trim();
+    if (!section || !from || !to || to.length > 120) return back("error", "section_invalid");
+    const { error } = await supabase
+      .from("report_items")
+      .update({ subsection: to })
+      .match({ client_id: report.client_id, section, subsection: from })
+      .gte("item_date", period.start)
+      .lte("item_date", period.end);
+    if (error) {
+      console.error("[internal/reports] rename subsection failed:", error);
+      return back("error", "server");
+    }
+    await moveAnchors(id, { subsection: { section, from, to } });
+    return back("ok", "subsection_renamed");
   } else if (intent === "rename_section") {
     const from = String(form.get("old_section") ?? "");
     const to = String(form.get("new_section") ?? "").trim();
@@ -105,6 +134,7 @@ if (Astro.request.method === "POST") {
       console.error("[internal/reports] rename section failed:", error);
       return back("error", "server");
     }
+    await moveAnchors(id, { section: { from, to } });
     return back("ok", "section_renamed");
   } else if (intent === "send_report" || intent === "send_test") {
     const test = intent === "send_test";
@@ -237,13 +267,14 @@ type Delivery = {
 };
 type Contact = { id: string; name: string; email: string | null; role: string | null; receives_reports: boolean };
 
-const [{ items, failed: loadFailed }, selected, outside, charts, images, sections, logos, { data: contacts }, { data: deliveries }, { data: overview }] = await Promise.all([
+const [{ items, failed: loadFailed }, selected, outside, charts, images, sections, subsections, logos, { data: contacts }, { data: deliveries }, { data: overview }] = await Promise.all([
   loadPeriodItems(supabase, report.client_id, period.start, period.end),
   loadSelectedIds(supabase, id),
   countOutsidePeriod(supabase, id, period.start, period.end),
   loadCharts(supabase, id),
   loadImages(supabase, id),
   sectionNames(supabase, report.client_id),
+  subsectionNames(supabase, report.client_id),
   signedLogoUrls(supabase, [client.logo_path]),
   supabase
     .from("client_contacts")
@@ -269,11 +300,10 @@ const included = items.filter((i) => selected.has(i.id));
 const groups = groupBySection(included);
 // Charts and images are "blocks" that sit between sections and items, in one common order.
 const blocks = [...charts.map((c) => ({ ...c, kind: "chart" as const })), ...images.map((i) => ({ ...i, kind: "image" as const }))];
-const placed = placeCharts(groups.map((g) => ({ name: g.name, itemIds: g.items.map((i) => i.id) })), blocks);
+const placed = placeCharts(groups.map((g) => ({ name: g.name, itemIds: g.items.map((i) => i.id), subsections: [...new Set(g.items.flatMap((i) => (i.subsection ? [i.subsection] : [])))] })), blocks);
 const imagesBytes = images.reduce((sum, i) => sum + i.bytes, 0);
 const imagesTooHeavy = imagesBytes > IMAGE_LIMITS.maxEmailBytes;
 const imageHref = (i: { id: string; updated_at: string }) => `${here}/images/${i.id}/file?v=${encodeURIComponent(i.updated_at)}`;
-const chartHref = (c: { id: string; updated_at: string }) => `${here}/charts/${c.id}/image?v=${encodeURIComponent(c.updated_at)}`;
 const logoUrl = client.logo_path ? (logos.get(client.logo_path) ?? null) : null;
 const accent = client.brand_color && /^#[0-9a-f]{6}$/i.test(client.brand_color) ? client.brand_color : DEFAULT_BRAND_COLOR;
 const label = periodLabel(period.start, period.end);
@@ -287,6 +317,7 @@ const okMessages: Record<string, string> = {
   saved: "Reporte guardado.",
   item_excluded: "Ítem quitado del reporte. Podés volver a incluirlo en «Novedades de este período».",
   section_renamed: "Sección renombrada.",
+  subsection_renamed: "Subárea renombrada.",
   items_updated: "Selección guardada.",
   chart_added: "Gráfico agregado al reporte.",
   chart_saved: "Gráfico guardado.",
@@ -408,6 +439,7 @@ const addDefaults = addValues ?? { client_id: client.id, section: "", title: "",
     </form>
 
     <datalist id="section-names">{sections.map((s) => <option value={s} />)}</datalist>
+    <datalist id="subsection-names">{subsections.map((s) => <option value={s} />)}</datalist>
 
     <!-- 2. Which items go in -->
     <form method="post" class="card print:hidden" id="selection">
@@ -448,7 +480,7 @@ const addDefaults = addValues ?? { client_id: client.id, section: "", title: "",
                           <span class="badge border-amber-500/60 text-amber-600 dark:text-amber-400" data-variant="outline">Pendiente</span>
                         )}
                       </span>
-                      <span class="text-muted-foreground block text-xs">{item.section ?? "Sin sección"} · {shortDay(item.item_date)}</span>
+                      <span class="text-muted-foreground block text-xs">{item.section ?? "Sin sección"}{item.subsection ? ` › ${item.subsection}` : ""} · {shortDay(item.item_date)}</span>
                     </span>
                   </label>
                 </li>
@@ -716,36 +748,7 @@ const addDefaults = addValues ?? { client_id: client.id, section: "", title: "",
       {report.greeting && <p class="mt-6">{report.greeting}</p>}
       {report.intro && <p class="mt-3 whitespace-pre-line">{report.intro}</p>}
 
-<div class="chart-slot" data-slot={ANCHOR_START}>
-      {(placed.start).map((c) => (
-        <figure class="paper-chart mt-6" data-chart-id={c.id} data-block-kind={c.kind}>
-          <div class="paper-chart-tools print:hidden">
-            <span class="paper-muted inline-flex cursor-grab items-center gap-1 text-xs" data-chart-handle title="Arrastrá para moverlo"><GripVertical class="size-4" /> Mover</span>
-            <span class="flex items-center gap-1">
-              <button type="button" class="btn" data-variant="ghost" data-size="icon" data-chart-move="up" aria-label="Subir este bloque"><ArrowUp /></button>
-              <button type="button" class="btn" data-variant="ghost" data-size="icon" data-chart-move="down" aria-label="Bajar este bloque"><ArrowDown /></button>
-              {c.kind === "chart" ? (
-                <a href={`${here}/charts/${c.id}`} class="paper-muted inline-flex items-center gap-1 px-1 text-xs"><Pencil class="size-3" /> Editar</a>
-              ) : (
-                <a href="#images" class="paper-muted inline-flex items-center gap-1 px-1 text-xs"><Pencil class="size-3" /> Epígrafe</a>
-              )}
-            </span>
-          </div>
-          {c.kind === "chart" ? (
-            <>
-              <figcaption class="font-semibold">{c.title}</figcaption>
-              <img src={chartHref(c)} alt={c.title} width="1200" height="640" loading="lazy" draggable="false" class="mt-2 h-auto w-full rounded border bg-white" />
-              {c.note && <p class="paper-muted mt-1 text-xs">{c.note}</p>}
-            </>
-          ) : (
-            <>
-              <img src={imageHref(c)} alt={c.alt || c.caption || "Imagen"} width={c.width} height={c.height} loading="lazy" draggable="false" class="h-auto max-w-full rounded border bg-white" />
-              {c.caption && <figcaption class="paper-muted mt-1 text-xs">{c.caption}</figcaption>}
-            </>
-          )}
-        </figure>
-      ))}
-    </div>
+<BlockSlot anchor={ANCHOR_START} blocks={placed.start} here={here} />
 
       {groups.length === 0 ? (
         <div class="paper-muted mt-8 rounded-lg border border-dashed p-8 text-center text-sm print:hidden">
@@ -754,36 +757,7 @@ const addDefaults = addValues ?? { client_id: client.id, section: "", title: "",
       ) : (
         groups.map((group) => (
           <Fragment>
-          <div class="chart-slot" data-slot={sectionAnchor(group.name)}>
-      {(placed.beforeSection.get(sectionAnchor(group.name)) ?? []).map((c) => (
-        <figure class="paper-chart mt-6" data-chart-id={c.id} data-block-kind={c.kind}>
-          <div class="paper-chart-tools print:hidden">
-            <span class="paper-muted inline-flex cursor-grab items-center gap-1 text-xs" data-chart-handle title="Arrastrá para moverlo"><GripVertical class="size-4" /> Mover</span>
-            <span class="flex items-center gap-1">
-              <button type="button" class="btn" data-variant="ghost" data-size="icon" data-chart-move="up" aria-label="Subir este bloque"><ArrowUp /></button>
-              <button type="button" class="btn" data-variant="ghost" data-size="icon" data-chart-move="down" aria-label="Bajar este bloque"><ArrowDown /></button>
-              {c.kind === "chart" ? (
-                <a href={`${here}/charts/${c.id}`} class="paper-muted inline-flex items-center gap-1 px-1 text-xs"><Pencil class="size-3" /> Editar</a>
-              ) : (
-                <a href="#images" class="paper-muted inline-flex items-center gap-1 px-1 text-xs"><Pencil class="size-3" /> Epígrafe</a>
-              )}
-            </span>
-          </div>
-          {c.kind === "chart" ? (
-            <>
-              <figcaption class="font-semibold">{c.title}</figcaption>
-              <img src={chartHref(c)} alt={c.title} width="1200" height="640" loading="lazy" draggable="false" class="mt-2 h-auto w-full rounded border bg-white" />
-              {c.note && <p class="paper-muted mt-1 text-xs">{c.note}</p>}
-            </>
-          ) : (
-            <>
-              <img src={imageHref(c)} alt={c.alt || c.caption || "Imagen"} width={c.width} height={c.height} loading="lazy" draggable="false" class="h-auto max-w-full rounded border bg-white" />
-              {c.caption && <figcaption class="paper-muted mt-1 text-xs">{c.caption}</figcaption>}
-            </>
-          )}
-        </figure>
-      ))}
-    </div>
+          <BlockSlot anchor={sectionAnchor(group.name)} blocks={placed.beforeSection.get(sectionAnchor(group.name)) ?? []} here={here} />
           <section class="mt-8">
             <div class="paper-section-title flex items-center justify-between gap-3 border-b pb-1" style="border-color: color-mix(in srgb, var(--paper-accent) 35%, white)">
               <h3 class="paper-section text-sm font-bold tracking-wide uppercase">{group.label}</h3>
@@ -800,7 +774,26 @@ const addDefaults = addValues ?? { client_id: client.id, section: "", title: "",
               )}
             </div>
             <div class="mt-4 flex flex-col gap-5">
-              {group.items.map((item) => (
+              {group.items.map((item, index) => (
+                <>
+                {item.subsection && item.subsection !== group.items[index - 1]?.subsection && group.name !== null && (
+                  <>
+                    <BlockSlot anchor={subsectionAnchor(group.name, item.subsection)} blocks={placed.beforeSubsection.get(subsectionAnchor(group.name, item.subsection)) ?? []} here={here} />
+                    <div class="paper-subsection -mb-2 flex items-center justify-between gap-3">
+                      <h4 class="text-sm font-bold" style="color: var(--paper-accent)">{item.subsection}</h4>
+                      <details class="print:hidden relative">
+                        <summary class="paper-muted cursor-pointer text-xs">Renombrar</summary>
+                        <form method="post" class="absolute right-0 z-10 mt-1 flex w-72 items-center gap-2 rounded-lg border bg-white p-2 shadow-lg">
+                          <input type="hidden" name="intent" value="rename_subsection" />
+                          <input type="hidden" name="old_section" value={group.name} />
+                          <input type="hidden" name="old_subsection" value={item.subsection} />
+                          <input class="input grow" name="new_subsection" maxlength="120" required value={item.subsection} aria-label="Nuevo nombre de la subárea" />
+                          <button type="submit" class="btn" data-size="sm">Guardar</button>
+                        </form>
+                      </details>
+                    </div>
+                  </>
+                )}
                 <div class="paper-item">
                   <div class="flex items-baseline justify-between gap-3">
                     <h4 class="font-semibold">{item.title}</h4>
@@ -812,8 +805,9 @@ const addDefaults = addValues ?? { client_id: client.id, section: "", title: "",
                     <summary class="paper-muted inline-flex cursor-pointer items-center gap-1 text-xs"><Pencil class="size-3" /> Editar</summary>
                     <form method="post" class="mt-2 flex flex-col gap-3 rounded-lg border bg-[#f6f8fc] p-3">
                       <input type="hidden" name="item_id" value={item.id} />
-                      <div class="grid gap-3 sm:grid-cols-2">
+                      <div class="grid gap-3 sm:grid-cols-3">
                         <input class="input" name="section" list="section-names" maxlength="120" value={item.section ?? ""} placeholder="Sección" aria-label="Sección" />
+                        <input class="input" name="subsection" list="subsection-names" maxlength="120" value={item.subsection ?? ""} placeholder="Subárea (opcional)" aria-label="Subárea" />
                         <input class="input" type="date" name="item_date" required value={item.item_date} aria-label="Fecha" />
                       </div>
                       <input class="input font-medium" name="title" required maxlength="200" value={item.title} aria-label="Título" />
@@ -830,73 +824,16 @@ const addDefaults = addValues ?? { client_id: client.id, section: "", title: "",
                       </div>
                     </form>
                   </details>
-                  <div class="chart-slot" data-slot={`item:${item.id}`}>
-      {(placed.afterItem.get(item.id) ?? []).map((c) => (
-        <figure class="paper-chart mt-6" data-chart-id={c.id} data-block-kind={c.kind}>
-          <div class="paper-chart-tools print:hidden">
-            <span class="paper-muted inline-flex cursor-grab items-center gap-1 text-xs" data-chart-handle title="Arrastrá para moverlo"><GripVertical class="size-4" /> Mover</span>
-            <span class="flex items-center gap-1">
-              <button type="button" class="btn" data-variant="ghost" data-size="icon" data-chart-move="up" aria-label="Subir este bloque"><ArrowUp /></button>
-              <button type="button" class="btn" data-variant="ghost" data-size="icon" data-chart-move="down" aria-label="Bajar este bloque"><ArrowDown /></button>
-              {c.kind === "chart" ? (
-                <a href={`${here}/charts/${c.id}`} class="paper-muted inline-flex items-center gap-1 px-1 text-xs"><Pencil class="size-3" /> Editar</a>
-              ) : (
-                <a href="#images" class="paper-muted inline-flex items-center gap-1 px-1 text-xs"><Pencil class="size-3" /> Epígrafe</a>
-              )}
-            </span>
-          </div>
-          {c.kind === "chart" ? (
-            <>
-              <figcaption class="font-semibold">{c.title}</figcaption>
-              <img src={chartHref(c)} alt={c.title} width="1200" height="640" loading="lazy" draggable="false" class="mt-2 h-auto w-full rounded border bg-white" />
-              {c.note && <p class="paper-muted mt-1 text-xs">{c.note}</p>}
-            </>
-          ) : (
-            <>
-              <img src={imageHref(c)} alt={c.alt || c.caption || "Imagen"} width={c.width} height={c.height} loading="lazy" draggable="false" class="h-auto max-w-full rounded border bg-white" />
-              {c.caption && <figcaption class="paper-muted mt-1 text-xs">{c.caption}</figcaption>}
-            </>
-          )}
-        </figure>
-      ))}
-    </div>
+                  <BlockSlot anchor={`item:${item.id}`} blocks={placed.afterItem.get(item.id) ?? []} here={here} />
                 </div>
+                </>
               ))}
             </div>
           </section>
           </Fragment>
         ))
       )}
-      <div class="chart-slot" data-slot={ANCHOR_END}>
-      {(placed.end).map((c) => (
-        <figure class="paper-chart mt-6" data-chart-id={c.id} data-block-kind={c.kind}>
-          <div class="paper-chart-tools print:hidden">
-            <span class="paper-muted inline-flex cursor-grab items-center gap-1 text-xs" data-chart-handle title="Arrastrá para moverlo"><GripVertical class="size-4" /> Mover</span>
-            <span class="flex items-center gap-1">
-              <button type="button" class="btn" data-variant="ghost" data-size="icon" data-chart-move="up" aria-label="Subir este bloque"><ArrowUp /></button>
-              <button type="button" class="btn" data-variant="ghost" data-size="icon" data-chart-move="down" aria-label="Bajar este bloque"><ArrowDown /></button>
-              {c.kind === "chart" ? (
-                <a href={`${here}/charts/${c.id}`} class="paper-muted inline-flex items-center gap-1 px-1 text-xs"><Pencil class="size-3" /> Editar</a>
-              ) : (
-                <a href="#images" class="paper-muted inline-flex items-center gap-1 px-1 text-xs"><Pencil class="size-3" /> Epígrafe</a>
-              )}
-            </span>
-          </div>
-          {c.kind === "chart" ? (
-            <>
-              <figcaption class="font-semibold">{c.title}</figcaption>
-              <img src={chartHref(c)} alt={c.title} width="1200" height="640" loading="lazy" draggable="false" class="mt-2 h-auto w-full rounded border bg-white" />
-              {c.note && <p class="paper-muted mt-1 text-xs">{c.note}</p>}
-            </>
-          ) : (
-            <>
-              <img src={imageHref(c)} alt={c.alt || c.caption || "Imagen"} width={c.width} height={c.height} loading="lazy" draggable="false" class="h-auto max-w-full rounded border bg-white" />
-              {c.caption && <figcaption class="paper-muted mt-1 text-xs">{c.caption}</figcaption>}
-            </>
-          )}
-        </figure>
-      ))}
-    </div>
+      <BlockSlot anchor={ANCHOR_END} blocks={placed.end} here={here} />
 
       {report.closing && <p class="mt-10 whitespace-pre-line">{report.closing}</p>}
       <div id="chart-drop-line" class="chart-drop-line print:hidden" hidden></div>

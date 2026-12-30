@@ -5,7 +5,7 @@
 // Standalone on purpose (no imports): see scripts/test-reports.mjs.
 
 /** `id` lets a chart say "right after this item"; snapshots from before charts have no ids. */
-export type SnapshotItem = { id?: string; title: string; body: string; date: string };
+export type SnapshotItem = { id?: string; title: string; body: string; date: string; /** only when it has one; a run of consecutive items with the same value is one subsection */ subsection?: string };
 /** A chart as sent: plain data (enough to draw it again) plus where it sat. Absent in old snapshots. */
 export type SnapshotChart = {
   id: string;
@@ -51,7 +51,7 @@ export type ReportSnapshot = {
   itemCount: number;
 };
 
-type GroupLike = { name: string | null; label: string; items: { id?: string; title: string; body: string; item_date: string }[] };
+type GroupLike = { name: string | null; label: string; items: { id?: string; subsection?: string | null; title: string; body: string; item_date: string }[] };
 
 export function buildSnapshot(input: {
   title: string;
@@ -69,7 +69,7 @@ export function buildSnapshot(input: {
   const sections = input.groups.map((g) => ({
     name: g.name,
     label: g.label,
-    items: g.items.map((i) => ({ id: i.id, title: i.title, body: i.body, date: i.item_date })),
+    items: g.items.map((i) => ({ id: i.id, title: i.title, body: i.body, date: i.item_date, ...(i.subsection ? { subsection: i.subsection } : {}) })),
   }));
   return {
     version: 1,

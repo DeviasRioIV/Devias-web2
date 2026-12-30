@@ -15,7 +15,7 @@
 // is a PNG: an inline attachment (`cid:`) in the real mail, a data: URL in the preview.
 //
 // Standalone on purpose (no imports beyond types and layout.ts): see scripts/test-reports.mjs.
-import { placeCharts } from "./charts/layout.ts";
+import { placeCharts, subsectionAnchor } from "./charts/layout.ts";
 import type { ReportSnapshot, SnapshotChart, SnapshotImage } from "./snapshot";
 
 /** Charts and pictures are "blocks" of one common order (see charts/layout.ts). */
@@ -116,7 +116,7 @@ export function renderReportEmail(s: ReportSnapshot, opts: ReportEmailOptions): 
     ...(s.images ?? []).map((i) => ({ ...i, kind: "image" as const })),
   ];
   const placement = placeCharts(
-    s.sections.map((sec) => ({ name: sec.name, itemIds: sec.items.map((i) => i.id ?? "") })),
+    s.sections.map((sec) => ({ name: sec.name, itemIds: sec.items.map((i) => i.id ?? ""), subsections: [...new Set(sec.items.flatMap((i) => (i.subsection ? [i.subsection] : [])))] })),
     blocks,
   );
 
@@ -136,8 +136,16 @@ export function renderReportEmail(s: ReportSnapshot, opts: ReportEmailOptions): 
             ${section.items
               .map((item, index) => {
                 const date = shortDate(item.date);
-                return `
-            <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td style="padding:${index === 0 ? 0 : 20}px 0 0;">
+                // A subsection is a run of consecutive items with the same name: its heading (and any
+                // chart/image placed before it) opens the run.
+                const startsSub = Boolean(item.subsection) && item.subsection !== section.items[index - 1]?.subsection;
+                const subHtml = startsSub && section.name !== null
+                  ? `
+            ${chartsHtml(placement.beforeSubsection.get(subsectionAnchor(section.name, item.subsection as string)))}
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td style="padding:${index === 0 ? 0 : 28}px 0 0;font-size:15px;line-height:22px;font-weight:700;color:${accent};">${esc(item.subsection as string)}</td></tr></table>`
+                  : "";
+                return `${subHtml}
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td style="padding:${startsSub ? 8 : index === 0 ? 0 : 20}px 0 0;">
               <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
                 <td style="font-size:16px;line-height:24px;font-weight:600;color:${INK};">${esc(item.title)}</td>
                 ${date ? `<td align="right" valign="bottom" style="padding-left:12px;white-space:nowrap;font-size:12px;line-height:20px;color:${MUTED};">${esc(date)}</td>` : ""}
@@ -229,7 +237,14 @@ export function renderReportEmail(s: ReportSnapshot, opts: ReportEmailOptions): 
       ...chartsText(placement.beforeSection.get(section.name === null ? "section-other" : `section:${section.name}`)),
       "",
       section.label.toUpperCase(),
-      ...section.items.flatMap((item) => [`${item.title}:`, item.body, ...(item.id ? chartsText(placement.afterItem.get(item.id)) : [])]),
+      ...section.items.flatMap((item, index) => [
+        ...(item.subsection && item.subsection !== section.items[index - 1]?.subsection && section.name !== null
+          ? [...chartsText(placement.beforeSubsection.get(subsectionAnchor(section.name, item.subsection))), "", `${item.subsection}`]
+          : []),
+        `${item.title}:`,
+        item.body,
+        ...(item.id ? chartsText(placement.afterItem.get(item.id)) : []),
+      ]),
     ]),
     ...chartsText(placement.end),
     "",

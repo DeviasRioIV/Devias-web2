@@ -5,6 +5,7 @@ import ThemeToggle from "../components/Internal/ThemeToggle.astro";
 import Toaster from "../components/Internal/Toaster.astro";
 import type { ToastMessage } from "../components/Internal/Toaster.astro";
 import InternalBase from "./InternalBase.astro";
+import SubsectionGuard from "../components/Internal/SubsectionGuard.astro";
 
 interface Props {
   title?: string;
@@ -144,5 +145,6 @@ const roleLabel = profile?.role === "super_admin" ? "Super admin" : "Admin";
       <slot />
     </div>
   </main>
+  <SubsectionGuard />
   <Toaster toast={toast} />
 </InternalBase>
