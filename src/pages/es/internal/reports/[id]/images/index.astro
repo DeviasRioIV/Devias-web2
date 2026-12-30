@@ -1,0 +1,62 @@
+---
+// Upload of one picture (paste, drop or file picker: the editor posts a multipart form with
+// `file`). Answers JSON; the editor reloads the page with a toast.
+import { uuidSchema } from "../../../../../../lib/internal/clients";
+import { loadCharts } from "../../../../../../lib/internal/reports/charts/charts";
+import { compressImage, ImageError } from "../../../../../../lib/internal/reports/images/compress";
+import { IMAGE_BUCKET, loadImages } from "../../../../../../lib/internal/reports/images/images";
+import { IMAGE_LIMITS } from "../../../../../../lib/internal/reports/images/limits";
+
+export const prerender = false;
+
+const reply = (status: number, body: Record<string, unknown>) =>
+  new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+
+if (Astro.request.method !== "POST") return new Response("Method not allowed", { status: 405 });
+const supabase = Astro.locals.supabase;
+const reportId = uuidSchema.safeParse(Astro.params.id);
+if (!reportId.success) return reply(404, { error: "not_found" });
+
+const { data: report } = await supabase.from("reports").select("id").eq("id", reportId.data).maybeSingle();
+if (!report) return reply(404, { error: "not_found" });
+
+const form = await Astro.request.formData().catch(() => null);
+const file = form?.get("file");
+if (!(file instanceof File) || file.size === 0) return reply(400, { error: "image_empty" });
+if (file.size > IMAGE_LIMITS.maxUploadBytes) return reply(400, { error: "image_too_big" });
+
+const [images, charts] = await Promise.all([loadImages(supabase, reportId.data), loadCharts(supabase, reportId.data)]);
+if (images.length >= IMAGE_LIMITS.maxPerReport) return reply(400, { error: "image_limit" });
+
+let compressed;
+try {
+  compressed = await compressImage(new Uint8Array(await file.arrayBuffer()));
+} catch (error) {
+  return reply(400, { error: error instanceof ImageError ? error.code : "image_corrupt" });
+}
+
+const path = `${reportId.data}/${crypto.randomUUID()}.${compressed.ext}`;
+const upload = await supabase.storage.from(IMAGE_BUCKET).upload(path, compressed.bytes, { contentType: compressed.contentType, cacheControl: "3600" });
+if (upload.error) {
+  console.error("[internal/images] upload failed:", upload.error);
+  return reply(500, { error: "server" });
+}
+
+// New pictures go at the end of the sheet, after whatever already sits there.
+const lastSort = Math.max(-1, ...[...images, ...charts].map((b) => b.sort));
+const { error } = await supabase.from("report_images").insert({
+  report_id: reportId.data,
+  path,
+  width: compressed.width,
+  height: compressed.height,
+  bytes: compressed.bytes.length,
+  anchor: "end",
+  sort: lastSort + 1,
+});
+if (error) {
+  console.error("[internal/images] insert failed:", error);
+  await supabase.storage.from(IMAGE_BUCKET).remove([path]); // no orphan file
+  return reply(500, { error: "server" });
+}
+return reply(200, { ok: true, bytes: compressed.bytes.length, original: file.size });
+---
