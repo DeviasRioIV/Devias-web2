@@ -1,0 +1,21 @@
+---
+// A stored picture, read with the member's session (the bucket is private).
+import { uuidSchema } from "../../../../../../../lib/internal/clients";
+import { IMAGE_BUCKET, type ImageRow } from "../../../../../../../lib/internal/reports/images/images";
+
+export const prerender = false;
+
+const supabase = Astro.locals.supabase;
+const reportId = uuidSchema.safeParse(Astro.params.id);
+const imageId = uuidSchema.safeParse(Astro.params.imageId);
+if (!reportId.success || !imageId.success) return new Response("Not found", { status: 404 });
+
+const { data: row } = await supabase.from("report_images").select("path").eq("id", imageId.data).eq("report_id", reportId.data).maybeSingle<Pick<ImageRow, "path">>();
+if (!row) return new Response("Not found", { status: 404 });
+const { data: blob, error } = await supabase.storage.from(IMAGE_BUCKET).download(row.path);
+if (error || !blob) return new Response("Not found", { status: 404 });
+
+return new Response(await blob.arrayBuffer(), {
+  headers: { "Content-Type": blob.type || "image/jpeg", "Cache-Control": "private, max-age=3600" },
+});
+---
