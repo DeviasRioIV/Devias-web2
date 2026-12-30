@@ -1,0 +1,40 @@
+---
+// "Subárea" only makes sense inside a section: in every form that has both fields, the subsection
+// input stays disabled (with a hint) until the section is filled in. If the section is emptied
+// while a subsection is already typed, it stays enabled but blocks the submit with a message
+// (the server and the database enforce the same rule).
+---
+
+<script>
+  const SECTION = 'input[name="section"], input[name="p_section"]';
+  const SUBSECTION = 'input[name="subsection"], input[name="p_subsection"]';
+
+  function sync(section: HTMLInputElement) {
+    // An import row is an <li>; every other form is one <form>.
+    const box = section.closest("li") ?? section.closest("form");
+    const sub = box?.querySelector<HTMLInputElement>(SUBSECTION);
+    if (!sub) return;
+    sub.dataset.placeholder ??= sub.placeholder;
+    const noSection = section.value.trim() === "";
+    const hasSub = sub.value.trim() !== "";
+    sub.disabled = noSection && !hasSub;
+    sub.placeholder = sub.disabled ? "Primero completá el área / sección" : sub.dataset.placeholder;
+    sub.title = sub.disabled ? "La subárea va dentro de un área / sección: completá esa primero" : "";
+    sub.setCustomValidity(noSection && hasSub ? "Completá primero el área / sección para usar una subárea." : "");
+  }
+
+  const syncAll = () => document.querySelectorAll<HTMLInputElement>(SECTION).forEach(sync);
+  syncAll();
+  document.addEventListener("input", (event) => {
+    const target = event.target as HTMLElement;
+    if (target.matches(SECTION)) sync(target as HTMLInputElement);
+    else if (target.matches(SUBSECTION)) {
+      const box = target.closest("li") ?? target.closest("form");
+      const section = box?.querySelector<HTMLInputElement>(SECTION);
+      if (section) sync(section);
+    }
+  });
+  // Pop-ups and the browser's autofill can change values without an input event.
+  document.addEventListener("change", syncAll);
+  document.addEventListener("toggle", syncAll, true);
+</script>
