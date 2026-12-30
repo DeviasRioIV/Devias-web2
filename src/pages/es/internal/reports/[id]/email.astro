@@ -7,6 +7,7 @@ import { uuidSchema } from "../../../../../lib/internal/clients";
 import { renderReportEmail } from "../../../../../lib/internal/reports/emailTemplate";
 import { loadReportSnapshot } from "../../../../../lib/internal/reports/loadSnapshot";
 import { snapshotChartPngs } from "../../../../../lib/internal/reports/charts/mailCharts";
+import { snapshotImageFiles } from "../../../../../lib/internal/reports/images/mailImages";
 import type { ChartRef } from "../../../../../lib/internal/reports/emailTemplate";
 
 export const prerender = false;
@@ -23,10 +24,15 @@ const charts = new Map<string, ChartRef>();
 for (const [chartId, png] of await snapshotChartPngs(loaded.snapshot)) {
   charts.set(chartId, { kind: "data", url: `data:image/png;base64,${png.toString("base64")}` });
 }
+const images = new Map<string, ChartRef>();
+for (const [imageId, file] of await snapshotImageFiles(supabase, loaded.snapshot)) {
+  images.set(imageId, { kind: "data", url: `data:${file.contentType};base64,${file.content.toString("base64")}` });
+}
 const html = renderReportEmail(loaded.snapshot, {
   baseUrl: siteBaseUrl(Astro.url),
   logo: logoUrl ? { kind: "url", url: logoUrl } : null,
   charts,
+  images,
 }).html.replace("<head>", '<head>\n  <base target="_blank">');
 
 return new Response(html, {

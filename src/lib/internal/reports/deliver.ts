@@ -13,6 +13,7 @@ import { toEmailLogo } from "./emailLogo";
 import { mailMode, sendMail, sleep, type MailAttachment } from "../alerts/send";
 import { snapshotChartPngs } from "./charts/mailCharts";
 import { renderReportEmail, type ChartRef, type LogoRef } from "./emailTemplate";
+import { freezeImages, removeCopies, snapshotImageFiles } from "./images/mailImages";
 import type { ReportSnapshot } from "./snapshot";
 
 export const MAX_RECIPIENTS = 20;
@@ -60,6 +61,7 @@ export async function logoAttachment(supabase: SupabaseClient, logoPath: string 
 
 export type SendOutcome =
   | { kind: "skipped" } // preview mode: nothing sent, nothing recorded
+  | { kind: "images_failed" } // a picture could not be read or kept: nothing was sent
   | { kind: "done"; sent: number; failed: number; recorded: boolean };
 
 export async function sendReportToClient(opts: {
@@ -79,10 +81,27 @@ export async function sendReportToClient(opts: {
   const mode = mailMode();
   if (mode === "preview") return { kind: "skipped" };
 
+  // A real send keeps its own copy of every picture (so the history never changes); a test
+  // just reads the live ones. If the copy cannot be made, nothing goes out.
+  let snapshot = opts.snapshot;
+  let copies: string[] = [];
+  if (!opts.test && snapshot.images?.length) {
+    try {
+      ({ snapshot, copies } = await freezeImages(opts.supabase, opts.reportId, snapshot));
+    } catch {
+      return { kind: "images_failed" };
+    }
+  }
+  const imageFiles = await snapshotImageFiles(opts.supabase, snapshot, !opts.test).catch(() => null);
+  if (!imageFiles) {
+    await removeCopies(opts.supabase, copies);
+    return { kind: "images_failed" };
+  }
+
   const attachment = await logoAttachment(opts.supabase, opts.logoPath);
   const logo: LogoRef = attachment ? { kind: "cid", cid: attachment.contentId } : null;
   // Each chart travels as an inline PNG, drawn from the snapshot (what is recorded below).
-  const chartPngs = await snapshotChartPngs(opts.snapshot);
+  const chartPngs = await snapshotChartPngs(snapshot);
   const chartAttachments: MailAttachment[] = [];
   const chartRefs = new Map<string, ChartRef>();
   for (const [index, [chartId, content]] of [...chartPngs].entries()) {
@@ -90,8 +109,16 @@ export async function sendReportToClient(opts: {
     chartAttachments.push({ filename: `grafico-${index + 1}.png`, content, contentType: "image/png", contentId: cid });
     chartRefs.set(chartId, { kind: "cid", cid });
   }
-  const attachments = [...(attachment ? [attachment] : []), ...chartAttachments];
-  const mail = renderReportEmail(opts.snapshot, { baseUrl: opts.baseUrl, logo, test: opts.test, charts: chartRefs });
+  // Pictures are inline attachments too (already PNG/JPEG, compressed when uploaded).
+  const imageAttachments: MailAttachment[] = [];
+  const imageRefs = new Map<string, ChartRef>();
+  for (const [index, [imageId, file]] of [...imageFiles].entries()) {
+    const cid = `image-${index + 1}`;
+    imageAttachments.push({ filename: `imagen-${index + 1}.${file.ext}`, content: file.content, contentType: file.contentType, contentId: cid });
+    imageRefs.set(imageId, { kind: "cid", cid });
+  }
+  const attachments = [...(attachment ? [attachment] : []), ...chartAttachments, ...imageAttachments];
+  const mail = renderReportEmail(snapshot, { baseUrl: opts.baseUrl, logo, test: opts.test, charts: chartRefs, images: imageRefs });
 
   const results: RecipientResult[] = [];
   for (const [n, recipient] of opts.recipients.entries()) {
@@ -112,7 +139,10 @@ export async function sendReportToClient(opts: {
 
   const sent = results.filter((r) => r.status === "sent").length;
   const failed = results.length - sent;
-  if (opts.test || sent === 0) return { kind: "done", sent, failed, recorded: false };
+  if (opts.test || sent === 0) {
+    await removeCopies(opts.supabase, copies); // nothing was recorded, so the copies are not needed
+    return { kind: "done", sent, failed, recorded: false };
+  }
 
   const { error } = await opts.supabase.from("report_deliveries").insert({
     report_id: opts.reportId,
@@ -120,7 +150,7 @@ export async function sendReportToClient(opts: {
     channel: "email",
     subject: opts.subject,
     recipients: results,
-    snapshot: opts.snapshot,
+    snapshot,
     sent_by: opts.sentBy,
   });
   if (error) console.error("[internal/reports] the mail went out but recording it failed:", error);

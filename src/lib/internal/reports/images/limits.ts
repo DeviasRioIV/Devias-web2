@@ -6,6 +6,8 @@ export const IMAGE_LIMITS = {
   maxUploadBytes: 10 * 1024 * 1024,
   /** Pictures are scaled down to this width (never enlarged). Email is ~600 px, so 2x for sharp screens. */
   maxWidth: 1600,
+  /** Weight of all the pictures of one email. Resend refuses 40 MB; this leaves room and keeps mail light. */
+  maxEmailBytes: 15 * 1024 * 1024,
   maxCaption: 500,
   maxAlt: 300,
 } as const;

@@ -21,6 +21,7 @@ import { flashToasts } from "../../../../lib/internal/flash";
 import { PRESETS, periodLabel, presetRange, shortDay, todayAR } from "../../../../lib/internal/reports/dates";
 import { groupBySection } from "../../../../lib/internal/reports/group";
 import { loadCharts } from "../../../../lib/internal/reports/charts/charts";
+import { imagesWeight } from "../../../../lib/internal/reports/images/mailImages";
 import { IMAGE_BUCKET, formatBytes, loadImages, removeImageFiles } from "../../../../lib/internal/reports/images/images";
 import { IMAGE_LIMITS } from "../../../../lib/internal/reports/images/limits";
 import { CHART_LIMITS, CHART_TYPES } from "../../../../lib/internal/reports/charts/spec";
@@ -110,6 +111,7 @@ if (Astro.request.method === "POST") {
     const loaded = await loadReportSnapshot(supabase, id);
     if (!loaded) return back("error", "not_found");
     if (loaded.snapshot.itemCount === 0) return back("error", "empty_report");
+    if (imagesWeight(loaded.snapshot) > IMAGE_LIMITS.maxEmailBytes) return back("error", "images_too_heavy");
     let recipients: { email: string; name: string }[];
     if (test) {
       // A test goes only to whoever is signed in.
@@ -134,6 +136,7 @@ if (Astro.request.method === "POST") {
       test,
     });
     if (outcome.kind === "skipped") return back("ok", "send_skipped");
+    if (outcome.kind === "images_failed") return back("error", "images_failed");
     if (outcome.sent === 0) return back("error", "send_failed");
     if (test) return back("ok", "test_sent");
     if (!outcome.recorded) return back("error", "send_not_recorded");
@@ -267,6 +270,8 @@ const groups = groupBySection(included);
 // Charts and images are "blocks" that sit between sections and items, in one common order.
 const blocks = [...charts.map((c) => ({ ...c, kind: "chart" as const })), ...images.map((i) => ({ ...i, kind: "image" as const }))];
 const placed = placeCharts(groups.map((g) => ({ name: g.name, itemIds: g.items.map((i) => i.id) })), blocks);
+const imagesBytes = images.reduce((sum, i) => sum + i.bytes, 0);
+const imagesTooHeavy = imagesBytes > IMAGE_LIMITS.maxEmailBytes;
 const imageHref = (i: { id: string; updated_at: string }) => `${here}/images/${i.id}/file?v=${encodeURIComponent(i.updated_at)}`;
 const chartHref = (c: { id: string; updated_at: string }) => `${here}/charts/${c.id}/image?v=${encodeURIComponent(c.updated_at)}`;
 const logoUrl = client.logo_path ? (logos.get(client.logo_path) ?? null) : null;
@@ -303,6 +308,8 @@ const errorMessages: Record<string, string> = {
   image_too_big: `La imagen pesa más de ${IMAGE_LIMITS.maxUploadBytes / 1024 / 1024} MB.`,
   image_type: "Ese archivo no es una imagen admitida. Usá PNG, JPG, WebP o GIF.",
   image_corrupt: "No pudimos leer la imagen: puede estar dañada.",
+  images_too_heavy: `Las imágenes pesan más de ${IMAGE_LIMITS.maxEmailBytes / 1024 / 1024} MB en total y el mail no las admitiría. Quitá o reemplazá alguna en la tarjeta «Imágenes».`,
+  images_failed: "No se pudo preparar alguna imagen del reporte, así que no se envió nada. Probá de nuevo; si sigue, volvé a subir esa imagen.",
   image_limit: `Un reporte admite hasta ${IMAGE_LIMITS.maxPerReport} imágenes.`,
   section_invalid: "El nombre de la sección no puede estar vacío.",
   forbidden: "Solo un super admin puede eliminar reportes.",
@@ -497,7 +504,8 @@ const addDefaults = addValues ?? { client_id: client.id, section: "", title: "",
           <p>
             {images.length === 0
               ? "Capturas o fotos para mostrar en el reporte. Se comprimen solas al subirlas, y después las arrastrás en la vista previa hasta donde quieras."
-              : `${images.length} de ${IMAGE_LIMITS.maxPerReport} imágenes en este reporte.`}
+              : `${images.length} de ${IMAGE_LIMITS.maxPerReport} imágenes en este reporte · ${formatBytes(imagesBytes)} en el mail.`}
+            {imagesTooHeavy && <strong class="text-destructive block">Pesan más de {IMAGE_LIMITS.maxEmailBytes / 1024 / 1024} MB: así no se puede enviar el reporte. Quitá alguna imagen.</strong>}
           </p>
         </div>
         <button type="button" class="btn" data-variant="outline" data-size="sm" data-image-pick disabled={images.length >= IMAGE_LIMITS.maxPerReport} title={images.length >= IMAGE_LIMITS.maxPerReport ? `Un reporte admite hasta ${IMAGE_LIMITS.maxPerReport} imágenes` : undefined}><Upload /> Elegir imagen</button>
@@ -601,13 +609,14 @@ const addDefaults = addValues ?? { client_id: client.id, section: "", title: "",
       </section>
       {/* The harmless button goes FIRST in the DOM: Enter inside a field triggers the first submit. */}
       <footer class="flex flex-row-reverse flex-wrap items-center justify-between gap-2">
-        <button type="submit" name="intent" value="send_test" class="btn" data-variant="outline"><Mail /> Mandarme una prueba</button>
+        <button type="submit" name="intent" value="send_test" class="btn" data-variant="outline" disabled={imagesTooHeavy} title={imagesTooHeavy ? "Las imágenes pesan demasiado para un mail: quitá alguna" : undefined}><Mail /> Mandarme una prueba</button>
         <button
           type="submit"
           name="intent"
           value="send_report"
           class="btn"
-          disabled={included.length === 0}
+          disabled={included.length === 0 || imagesTooHeavy}
+          title={imagesTooHeavy ? "Las imágenes pesan demasiado para un mail: quitá alguna" : undefined}
           onclick="return confirm('¿Enviar el reporte a los contactos marcados? No se puede deshacer.')"
         ><Send /> Enviar al cliente</button>
       </footer>

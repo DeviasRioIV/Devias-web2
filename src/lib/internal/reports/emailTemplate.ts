@@ -16,7 +16,10 @@
 //
 // Standalone on purpose (no imports beyond types and layout.ts): see scripts/test-reports.mjs.
 import { placeCharts } from "./charts/layout.ts";
-import type { ReportSnapshot, SnapshotChart } from "./snapshot";
+import type { ReportSnapshot, SnapshotChart, SnapshotImage } from "./snapshot";
+
+/** Charts and pictures are "blocks" of one common order (see charts/layout.ts). */
+type Block = (SnapshotChart & { kind: "chart" }) | (SnapshotImage & { kind: "image" });
 
 export type LogoRef = { kind: "cid"; cid: string } | { kind: "url"; url: string } | null;
 /** How a chart's picture reaches the mail. A chart with no entry is left out. */
@@ -30,6 +33,8 @@ export type ReportEmailOptions = {
   test?: boolean;
   /** Picture of each chart of the snapshot, by chart id. */
   charts?: Map<string, ChartRef>;
+  /** Same for each picture of the snapshot, by image id. */
+  images?: Map<string, ChartRef>;
 };
 
 const INK = "#10243b";
@@ -64,8 +69,8 @@ const shortDate = (day: string | undefined) => {
   return m && Number(m[2]) >= 1 && Number(m[2]) <= 12 ? `${Number(m[3])} ${MONTHS[Number(m[2]) - 1]} ${m[1]}` : "";
 };
 
-/** Only a PNG we drew ourselves may be a data: URL. */
-const safeDataUrl = (value: string) => (/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(value) ? value : "");
+/** Only a PNG/JPEG we produced ourselves may be a data: URL. */
+const safeDataUrl = (value: string) => (/^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(value) ? value : "");
 
 /** Only http(s) URLs may become an <img src>. */
 const safeUrl = (value: string) => (/^https?:\/\//i.test(value) && URL.canParse(value) ? esc(value) : "");
@@ -84,21 +89,35 @@ export function renderReportEmail(s: ReportSnapshot, opts: ReportEmailOptions): 
 
   const rule = tint(accent);
 
-  const chartHtml = (chart: SnapshotChart) => {
-    const ref = opts.charts?.get(chart.id);
-    const src = !ref ? "" : ref.kind === "cid" ? `cid:${esc(ref.cid)}` : safeDataUrl(ref.url);
+  const refSrc = (ref: ChartRef | undefined) => (!ref ? "" : ref.kind === "cid" ? `cid:${esc(ref.cid)}` : safeDataUrl(ref.url));
+  const blockHtml = (block: Block) => {
+    if (block.kind === "chart") {
+      const src = refSrc(opts.charts?.get(block.id));
+      if (!src) return "";
+      return `
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td style="padding:24px 0 0;">
+              <div style="font-size:16px;line-height:24px;font-weight:600;color:${INK};">${esc(block.title)}</div>
+              <img src="${src}" alt="${esc(block.title)}" width="536" style="display:block;border:1px solid ${LINE};border-radius:6px;width:100%;max-width:536px;height:auto;margin-top:8px;">
+              ${block.note ? `<div style="margin-top:6px;font-size:12px;line-height:18px;color:${MUTED};">${multiline(block.note)}</div>` : ""}
+            </td></tr></table>`;
+    }
+    const src = refSrc(opts.images?.get(block.id));
     if (!src) return "";
+    const width = Math.min(536, Math.max(1, Math.round(block.width)));
     return `
             <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td style="padding:24px 0 0;">
-              <div style="font-size:16px;line-height:24px;font-weight:600;color:${INK};">${esc(chart.title)}</div>
-              <img src="${src}" alt="${esc(chart.title)}" width="536" style="display:block;border:1px solid ${LINE};border-radius:6px;width:100%;max-width:536px;height:auto;margin-top:8px;">
-              ${chart.note ? `<div style="margin-top:6px;font-size:12px;line-height:18px;color:${MUTED};">${multiline(chart.note)}</div>` : ""}
+              <img src="${src}" alt="${esc(block.alt || block.caption || "Imagen")}" width="${width}" style="display:block;border:1px solid ${LINE};border-radius:6px;width:${width}px;max-width:100%;height:auto;">
+              ${block.caption ? `<div style="margin-top:6px;font-size:12px;line-height:18px;color:${MUTED};">${multiline(block.caption)}</div>` : ""}
             </td></tr></table>`;
   };
-  const chartsHtml = (list: SnapshotChart[] | undefined) => (list ?? []).map(chartHtml).join("");
+  const chartsHtml = (list: Block[] | undefined) => (list ?? []).map(blockHtml).join("");
+  const blocks: Block[] = [
+    ...(s.charts ?? []).map((c) => ({ ...c, kind: "chart" as const })),
+    ...(s.images ?? []).map((i) => ({ ...i, kind: "image" as const })),
+  ];
   const placement = placeCharts(
     s.sections.map((sec) => ({ name: sec.name, itemIds: sec.items.map((i) => i.id ?? "") })),
-    s.charts ?? [],
+    blocks,
   );
 
   const sectionsHtml = s.sections
@@ -186,7 +205,9 @@ export function renderReportEmail(s: ReportSnapshot, opts: ReportEmailOptions): 
 
   // Plain-text version: a chart becomes its title and its numbers, in the same place.
   const fmt = (n: number) => String(n).replace(".", ",");
-  const chartText = (chart: SnapshotChart): string[] => {
+  const chartText = (block: Block): string[] => {
+    if (block.kind === "image") return [`[Imagen] ${block.caption || block.alt || ""}`.trimEnd()];
+    const chart = block;
     const multi = chart.series.length > 1;
     return [
       `[Gráfico] ${chart.title}`,
@@ -194,7 +215,7 @@ export function renderReportEmail(s: ReportSnapshot, opts: ReportEmailOptions): 
       ...(chart.note ? [chart.note] : []),
     ];
   };
-  const chartsText = (list: SnapshotChart[] | undefined) => (list ?? []).flatMap((c) => ["", ...chartText(c)]);
+  const chartsText = (list: Block[] | undefined) => (list ?? []).flatMap((c) => ["", ...chartText(c)]);
 
   const text = [
     opts.test ? "*** PRUEBA: no se registró como enviado ***\n" : "",
